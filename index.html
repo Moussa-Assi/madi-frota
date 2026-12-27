@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Fleet Control · Madi Group</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fleet Control">
+<meta name="theme-color" content="#1F3864">
+<style>
+:root{--bg:#f5f6f8;--panel:#fff;--ink:#1d2330;--mute:#6b7280;--line:#e5e7eb;--band:#1F3864;--acc:#c5221f;--ok:#1e8e3e;--warn:#b06000;--info:#1967d2;--soft:#eef2f8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.15}
+button,input,select,textarea{font:inherit;color:inherit}
+.band{background:var(--band);color:#fff;padding:12px max(3vw,14px) 0}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:19px;margin-right:auto}.top h1 small{display:block;font-weight:500;font-size:13px;opacity:.7}
+.btn{min-height:36px;padding:6px 12px;font-size:13.5px;border-radius:9px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.ghost{background:transparent;color:#fff;border-color:#ffffff55}
+.btn.sm{min-height:30px;padding:3px 9px;font-size:12.5px}
+.btn:disabled{opacity:.5;cursor:default}
+.chips{display:flex;gap:4px;overflow-x:auto;padding:14px 0 0}
+.chip{flex:none;border:0;background:transparent;color:#ffffffc0;padding:9px 14px 11px;border-radius:9px 9px 0 0;cursor:pointer;font-weight:600;font-size:13.5px}
+.chip.on{background:var(--bg);color:var(--ink)}
+.chip .n{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--acc);color:#fff;font-size:11px;text-align:center}
+main{padding:16px max(3vw,14px) 60px;max-width:1400px;margin:0 auto}
+.head{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.head h2{font-size:clamp(20px,2.4vw,25px);margin-right:auto}.head p{margin:4px 0 0;color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.kpi small{color:var(--mute);font-size:12px}.kpi div{font-weight:700;font-size:21px;margin-top:3px;white-space:nowrap}
+.kpi.hot{background:var(--acc);border-color:var(--acc);color:#fff}.kpi.hot small{color:#ffffffd0}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:14px}
+.card h3{font-size:15px;margin-bottom:10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filters select,.filters input{min-height:34px;font-size:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:6px 10px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:12px;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:var(--soft)}
+.muted{color:var(--mute)}.small{font-size:12px}
+.pill{display:inline-block;padding:2px 8px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap;background:#eef0f3;color:#374151}
+.pill.red{background:#fde7e6;color:#a1170f}.pill.amb{background:#fff1dc;color:#8a4b00}.pill.grn{background:#e3f4e8;color:#156b30}.pill.blu{background:#e6effc;color:#174ea6}
+.al{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.al:last-child{border:0}
+.al .dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--info)}
+.al .dot.alta{background:var(--acc)}.al .dot.media{background:#e37400}
+.al b{display:block}.al pre{margin:2px 0 0;font-family:inherit;font-size:12.5px;line-height:1.45;white-space:pre-wrap;color:#374151}
+.al.read{opacity:.55}
+.bar{height:7px;border-radius:5px;background:#e5e7eb;overflow:hidden;min-width:60px}.bar i{display:block;height:100%;background:var(--ok)}
+.bar i.low{background:var(--acc)}.bar i.mid{background:#e37400}
+dialog{border:0;border-radius:14px;padding:0;width:min(880px,96vw);max-height:92vh;box-shadow:0 20px 60px #0004}
+dialog::backdrop{background:#0006}
+.dlg-h{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:2}
+.dlg-h h3{margin-right:auto;font-size:17px}
+.dlg-b{padding:14px 16px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute);font-weight:600}
+.form input,.form select,.form textarea{border:1px solid var(--line);border-radius:9px;padding:7px 10px;font-size:14px;color:var(--ink);background:#fff}
+.form .full{grid-column:1/-1}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
+.facts div{background:var(--soft);border-radius:10px;padding:8px 10px}.facts small{display:block;color:var(--mute);font-size:11.5px}.facts b{font-size:15px}
+svg.chart{width:100%;height:auto;display:block}
+.login{max-width:360px;margin:12vh auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}
+.login h2{margin-bottom:4px}.login input{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin-top:10px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1d2330;color:#fff;padding:9px 16px;border-radius:10px;font-size:13.5px;z-index:99;opacity:0;transition:.2s;pointer-events:none}
+.toast.on{opacity:1}
+.empty{color:var(--mute);padding:14px 4px}
+.lang{display:flex;border:1px solid #ffffff55;border-radius:9px;overflow:hidden}.lang button{border:0;background:transparent;color:#ffffffb0;padding:5px 9px;cursor:pointer;font-weight:700;font-size:12px}.lang button.on{background:#ffffff;color:var(--band)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast" id="toast"></div>
+<dialog id="dlg"><div class="dlg-h"><h3 id="dlgT"></h3><button class="btn sm" onclick="dlg.close()">✕</button></div><div class="dlg-b" id="dlgB"></div></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL='https://erxlksuoplobtfbsvypg.supabase.co',SB_PK='sb_publishable_M5dLHCm5GFfgzP0g0Ol9lQ_3vjLme_l',USER_DOMAIN='users.madigroup.local';
+const sb=supabase.createClient(SB_URL,SB_PK,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'madi-frota-auth'}});
+const $=s=>document.querySelector(s),dlg=$('#dlg');
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let LANG=LS.get('frota-lang')||'pt';
+const t=(pt,en)=>LANG==='en'?en:pt;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const N=(v,d=1)=>v==null||v===''||isNaN(v)?'—':(+v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const Lt=v=>v==null?'—':N(v,1)+' L',KM=v=>v==null?'—':Math.round(+v).toLocaleString('en-US')+' km';
+const mz=iso=>iso?new Date(Date.parse(iso)+2*3600e3).toISOString():'';
+const dt=iso=>{if(!iso)return '—';const s=mz(iso);return s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4)+' '+s.slice(11,16)};
+const hm=iso=>iso?mz(iso).slice(11,16):'—';
+const ago=iso=>{if(!iso)return '—';const m=(Date.now()-Date.parse(iso))/60000;return m<1?t('agora','now'):m<60?Math.round(m)+' min':m<1440?Math.round(m/60)+' h':Math.round(m/1440)+t(' dias',' days')};
+const dur=(a,b)=>{const m=((b?Date.parse(b):Date.now())-Date.parse(a))/60000;return m<60?Math.round(m)+' min':m<1440*2?(m/60).toFixed(1)+' h':(m/1440).toFixed(1)+t(' dias',' days')};
+function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2600)}
+function openDlg(title,html){$('#dlgT').textContent=title;$('#dlgB').innerHTML=html;if(!dlg.open)dlg.showModal()}
+
+let D={},PAGE=location.hash.slice(1)||'painel',ME=null;
+const PAGES=[['painel','Painel','Overview'],['viaturas','Viaturas','Vehicles'],['oficina','Oficina','Workshop'],['combustivel','Combustível','Fuel'],['alertas','Alertas','Alerts'],['definicoes','Definições','Settings']];
+
+async function load(){
+  const since=new Date(Date.now()-90*864e5).toISOString();
+  const q=await Promise.all([
+    sb.from('frota_vehicles').select('*').is('espelho_de',null).order('placa'),
+    sb.from('frota_state').select('reg,ts,lat,lng,local,speed,ignition,idling,odometer_km,fuel_l,fuel_ts,place_id,visit_id,idle_since'),
+    sb.from('frota_places').select('*').order('id'),
+    sb.from('frota_visits').select('*').order('entrada',{ascending:false}).limit(500),
+    sb.from('frota_fuel_events').select('*').gte('inicio',since).order('inicio',{ascending:false}).limit(2000),
+    sb.from('frota_alerts').select('*').order('id',{ascending:false}).limit(300),
+    sb.from('frota_settings').select('*').eq('id',1).maybeSingle()]);
+  const err=q.find(r=>r.error);if(err)throw err.error;
+  [D.veh,D.st,D.places,D.visits,D.fuel,D.alerts]=q.slice(0,6).map(r=>r.data||[]);D.cfg=q[6].data||{};
+  D.V=Object.fromEntries(D.veh.map(v=>[v.reg,v]));D.S=Object.fromEntries(D.st.map(s=>[s.reg,s]));D.P=Object.fromEntries(D.places.map(p=>[p.id,p]));
+}
+const vname=reg=>{const v=D.V[reg];return v?(v.placa||reg):reg};
+const vlab=reg=>{const v=D.V[reg];return '<b>'+esc(vname(reg))+'</b>'+(v&&v.responsavel?' <span class="muted">· '+esc(v.responsavel)+'</span>':'')};
+function status(s){if(!s||!s.ts)return '<span class="pill">'+t('Sem dados','No data')+'</span>';
+  const old=(Date.now()-Date.parse(s.ts))/60000>60;
+  if(old)return '<span class="pill">'+t('Offline ','Offline ')+ago(s.ts)+'</span>';
+  if(+s.speed>=5)return '<span class="pill blu">🚚 '+N(s.speed,0)+' km/h</span>';
+  if(s.idling)return '<span class="pill amb">'+t('Ralenti','Idling')+'</span>';
+  return s.ignition?'<span class="pill amb">'+t('Motor ligado','Engine on')+'</span>':'<span class="pill">'+t('Parado','Parked')+'</span>'}
+function fuelBar(v,s){if(!v.sensor_combustivel)return '<span class="muted small">'+t('sem sensor','no sensor')+'</span>';if(!s||s.fuel_l==null)return '—';
+  const p=v.tanque_l?Math.min(100,100*s.fuel_l/v.tanque_l):null;
+  return '<div style="display:flex;gap:6px;align-items:center"><div class="bar" style="flex:1"><i class="'+(p!=null&&p<15?'low':p!=null&&p<30?'mid':'')+'" style="width:'+(p??0)+'%"></i></div><span style="white-space:nowrap">'+Lt(s.fuel_l)+'</span></div>'}
+
+function shell(){
+  const open=D.alerts.filter(a=>!a.lido).length;
+  $('#app').innerHTML='<div class="band"><div class="top"><h1>Fleet Control<small>Madi Group · '+t('Viaturas da empresa','Company vehicles')+'</small></h1>'+
+    '<button class="btn ghost sm" onclick="syncNow(this)">⟳ '+t('Atualizar','Refresh')+'</button>'+
+    '<div class="lang"><button class="'+(LANG==='pt'?'on':'')+'" onclick="setLang(\'pt\')">PT</button><button class="'+(LANG==='en'?'on':'')+'" onclick="setLang(\'en\')">EN</button></div>'+
+    '<button class="btn ghost sm" onclick="logout()">'+t('Sair','Sign out')+'</button></div>'+
+    '<nav class="chips">'+PAGES.map(p=>'<button class="chip'+(PAGE===p[0]?' on':'')+'" onclick="go(\''+p[0]+'\')">'+t(p[1],p[2])+(p[0]==='alertas'&&open?'<span class="n">'+open+'</span>':'')+'</button>').join('')+'</nav></div><main id="main"></main>';
+  ({painel,viaturas,oficina,combustivel,alertas,definicoes})[PAGE]();
+}
+function go(p){PAGE=p;location.hash=p;shell();scrollTo(0,0)}
+function setLang(l){LANG=l;LS.set('frota-lang',l);document.documentElement.lang=l;shell()}
+
+/* ---------------- Overview ---------------- */
+function painel(){
+  const act=D.veh.filter(v=>v.ativo),since30=Date.now()-30*864e5;
+  const atW=D.visits.filter(v=>!v.saida);
+  const drops=D.fuel.filter(f=>f.tipo==='queda'&&Date.parse(f.inicio)>since30),fills=D.fuel.filter(f=>f.tipo==='abastecimento'&&Date.parse(f.inicio)>since30);
+  const open=D.alerts.filter(a=>!a.lido);
+  const sum=a=>a.reduce((s,x)=>s+ +x.litros,0);
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Painel','Overview')+'</h2><p>'+t('Ligado à Cartrack · atualiza a cada minuto','Linked to Cartrack · updates every minute')+(D.cfg.sync_at?' · '+t('última leitura ','last read ')+ago(D.cfg.sync_at):'')+'</p></div></div>'+
+   (D.cfg.sync_info&&D.cfg.sync_info.last_err?'<div class="card" style="border-color:#f5c2c0;background:#fff6f5">⚠️ '+esc(D.cfg.sync_info.last_err)+'</div>':'')+
+   '<div class="kpis"><div class="kpi"><small>'+t('Viaturas ativas','Active vehicles')+'</small><div>'+act.length+'</div></div>'+
+   '<div class="kpi'+(atW.length?' hot':'')+'"><small>'+t('Na oficina agora','At the workshop now')+'</small><div>'+atW.length+'</div></div>'+
+   '<div class="kpi'+(open.length?' hot':'')+'"><small>'+t('Alertas por ver','Unread alerts')+'</small><div>'+open.length+'</div></div>'+
+   '<div class="kpi"><small>'+t('Quedas de combustível (30 dias)','Fuel drops (30 days)')+'</small><div>'+drops.length+' · '+Lt(sum(drops))+'</div></div>'+
+   '<div class="kpi"><small>'+t('Abastecimentos (30 dias)','Refuels (30 days)')+'</small><div>'+fills.length+' · '+Lt(sum(fills))+'</div></div></div>'+
+   '<div class="grid2"><div><div class="card"><h3>🔧 '+t('Na oficina agora','At the workshop now')+'</h3>'+(atW.length?visitTable(atW,true):'<div class="empty">'+t('Nenhuma viatura na oficina.','No vehicle at the workshop.')+'</div>')+'</div>'+
+   '<div class="card"><h3>⛽ '+t('Últimos eventos de combustível','Latest fuel events')+'</h3>'+fuelTable(D.fuel.slice(0,10))+'</div></div>'+
+   '<div><div class="card"><h3>🔔 '+t('Alertas recentes','Recent alerts')+' <button class="btn sm" onclick="go(\'alertas\')">'+t('Ver todos','See all')+'</button></h3>'+alertList(D.alerts.slice(0,12))+'</div></div></div>';
+}
+
+/* ---------------- Vehicles ---------------- */
+let VF={q:'',sec:'',show:'ativas'};
+function viaturas(){
+  const secs=[...new Set(D.veh.map(v=>v.sector).filter(Boolean))].sort();
+  const rows=D.veh.filter(v=>(VF.show==='todas'||(VF.show==='ativas'?v.ativo:!v.ativo))&&(!VF.sec||v.sector===VF.sec)&&(!VF.q||(v.placa+' '+(v.responsavel||'')+' '+(v.marca||'')+' '+(v.modelo||'')).toLowerCase().includes(VF.q.toLowerCase())));
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Viaturas','Vehicles')+'</h2><p>'+t('Lista vinda da Cartrack (todas as contas). Sector e responsável vêm do sistema RH; pode editar.','List from Cartrack (all accounts). Sector and driver come from the HR system; you can edit them.')+'</p></div></div>'+
+   '<div class="filters"><input placeholder="'+t('Procurar matrícula, responsável…','Search plate, driver…')+'" value="'+esc(VF.q)+'" oninput="VF.q=this.value;viaturas();this.focus();this.setSelectionRange(this.value.length,this.value.length)">'+
+   '<select onchange="VF.sec=this.value;viaturas()"><option value="">'+t('Todos os sectores','All sectors')+'</option>'+secs.map(s=>'<option'+(VF.sec===s?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select>'+
+   '<select onchange="VF.show=this.value;viaturas()">'+[['ativas',t('Ativas','Active')],['inativas',t('Inativas','Inactive')],['todas',t('Todas','All')]].map(o=>'<option value="'+o[0]+'"'+(VF.show===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+   '<div class="card scroll"><table><tr><th>'+t('Matrícula','Plate')+'</th><th>'+t('Viatura','Vehicle')+'</th><th>'+t('Sector','Sector')+'</th><th>'+t('Estado','Status')+'</th><th style="min-width:150px">'+t('Combustível','Fuel')+'</th><th class="r">'+t('Quilómetros','Odometer')+'</th><th>'+t('Onde','Where')+'</th></tr>'+
+   rows.map(v=>{const s=D.S[v.reg];const pl=s&&s.place_id?D.P[s.place_id]:null;
+     return '<tr class="click" onclick="vehDlg(\''+v.reg+'\')"><td>'+vlab(v.reg)+'</td><td>'+esc([v.marca,v.modelo,v.ano].filter(Boolean).join(' '))+'<div class="muted small">'+esc(v.conta||'')+'</div></td><td>'+esc(v.sector||'—')+'</td><td>'+(v.ativo?status(s):'<span class="pill">'+t('Inativa','Inactive')+'</span>')+'</td><td>'+fuelBar(v,s)+'</td><td class="r">'+KM(s&&s.odometer_km)+'</td><td>'+(pl?'<span class="pill red">🔧 '+esc(pl.nome)+'</span>':'<span class="small">'+esc(s&&s.local||'—')+'</span>')+'</td></tr>'}).join('')+
+   '</table>'+(rows.length?'':'<div class="empty">'+t('Sem resultados.','No results.')+'</div>')+'</div>';
+}
+async function vehDlg(reg){
+  const v=D.V[reg],s=D.S[reg]||{};
+  openDlg(vname(reg)+(v.responsavel?' · '+v.responsavel:''),'<div class="muted">'+t('A carregar…','Loading…')+'</div>');
+  const {data:R}=await sb.from('frota_readings').select('ts,fuel_l,odometer_km,speed').eq('reg',reg).gte('ts',new Date(Date.now()-7*864e5).toISOString()).order('ts');
+  const vis=D.visits.filter(x=>x.reg===reg),fe=D.fuel.filter(x=>x.reg===reg);
+  $('#dlgB').innerHTML='<div class="facts"><div><small>'+t('Estado','Status')+'</small>'+status(s)+'</div><div><small>'+t('Combustível','Fuel')+'</small><b>'+(v.sensor_combustivel?Lt(s.fuel_l)+(v.tanque_l?' / '+N(v.tanque_l,0)+' L':''):t('sem sensor','no sensor'))+'</b></div><div><small>'+t('Quilómetros','Odometer')+'</small><b>'+KM(s.odometer_km)+'</b></div><div><small>'+t('Última posição','Last position')+'</small><b style="font-size:13px">'+esc(s.local||'—')+'</b><div class="small muted">'+ago(s.ts)+(s.lat?' · <a target="_blank" rel="noopener" href="https://maps.google.com/?q='+s.lat+','+s.lng+'">'+t('mapa','map')+'</a>':'')+'</div></div></div>'+
+   (v.sensor_combustivel?'<div class="card"><h3>⛽ '+t('Combustível — últimos 7 dias','Fuel — last 7 days')+'</h3>'+fuelChart(R||[],fe,v.tanque_l)+'</div>':'')+
+   '<div class="card"><h3>✏️ '+t('Dados da viatura','Vehicle details')+'</h3><div class="form">'+
+   [['responsavel',t('Responsável / motorista','Driver')],['sector',t('Sector','Sector')]].map(f=>'<label>'+f[1]+'<input id="vf_'+f[0]+'" value="'+esc(v[f[0]]||'')+'"></label>').join('')+
+   '<label>'+t('Ativa','Active')+'<select id="vf_ativo"><option value="1"'+(v.ativo?' selected':'')+'>'+t('Sim','Yes')+'</option><option value="0"'+(!v.ativo?' selected':'')+'>'+t('Não (vendida / fora de uso)','No (sold / out of use)')+'</option></select></label>'+
+   '<label>'+t('Capacidade do tanque (L)','Tank capacity (L)')+'<input type="number" id="vf_tanque_l" value="'+esc(v.tanque_l??'')+'"></label>'+
+   '<label class="full">'+t('Notas','Notes')+'<textarea id="vf_notas" rows="2">'+esc(v.notas||'')+'</textarea></label>'+
+   '<div class="full small muted">'+esc([v.marca,v.modelo,v.ano,v.cor].filter(Boolean).join(' · '))+' · '+t('Chassis ','Chassis ')+esc(v.chassis||'—')+' · '+t('Conta Cartrack: ','Cartrack account: ')+esc(v.conta||'')+'</div>'+
+   '<div class="full"><button class="btn pri" onclick="saveVeh(\''+reg+'\',this)">'+t('Guardar','Save')+'</button></div></div></div>'+
+   '<div class="card"><h3>🔧 '+t('Visitas à oficina','Workshop visits')+'</h3>'+(vis.length?visitTable(vis):'<div class="empty">'+t('Ainda sem visitas registadas.','No visits recorded yet.')+'</div>')+'</div>'+
+   '<div class="card"><h3>⛽ '+t('Eventos de combustível (90 dias)','Fuel events (90 days)')+'</h3>'+fuelTable(fe)+'</div>';
+}
+function fuelChart(R,fe,cap){
+  const pts=R.filter(r=>r.fuel_l!=null);if(pts.length<2)return '<div class="empty">'+t('Ainda poucos dados — o gráfico enche à medida que a app lê a Cartrack.','Not enough data yet — the chart fills as the app reads Cartrack.')+'</div>';
+  const W=820,H=200,p=34,t0=Date.parse(pts[0].ts),t1=Date.parse(pts[pts.length-1].ts),mx=Math.max(cap||0,...pts.map(r=>+r.fuel_l))*1.05||1;
+  const X=ts=>p+(W-p-8)*(Date.parse(ts)-t0)/Math.max(1,t1-t0),Y=v=>H-22-(H-34)*v/mx;
+  let d='';pts.forEach((r,i)=>{d+=(i?'L':'M')+X(r.ts).toFixed(1)+' '+Y(+r.fuel_l).toFixed(1)});
+  const ev=fe.filter(f=>Date.parse(f.inicio)>=t0&&Date.parse(f.inicio)<=t1).map(f=>'<circle cx="'+X(f.fim||f.inicio).toFixed(1)+'" cy="'+Y(f.tipo==='queda'?+f.fuel_depois||0:mx*.9).toFixed(1)+'" r="5" fill="'+(f.tipo==='queda'?'#c5221f':'#1e8e3e')+'"><title>'+(f.tipo==='queda'?'-':'+')+N(f.litros)+' L · '+dt(f.inicio)+'</title></circle>').join('');
+  let ax='';for(let i=0;i<=4;i++){const v=mx*i/4;ax+='<line x1="'+p+'" x2="'+(W-8)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#eef0f3"/><text x="'+(p-5)+'" y="'+(Y(v)+4)+'" font-size="10" text-anchor="end" fill="#6b7280">'+Math.round(v)+'</text>'}
+  for(let k=0;k<=6;k++){const tt=t0+(t1-t0)*k/6;ax+='<text x="'+X(new Date(tt).toISOString())+'" y="'+(H-5)+'" font-size="10" text-anchor="middle" fill="#6b7280">'+dt(new Date(tt).toISOString()).slice(0,5)+'</text>'}
+  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'">'+ax+'<path d="'+d+'" fill="none" stroke="#1F3864" stroke-width="2"/>'+ev+'</svg><div class="small muted">🔴 '+t('queda','drop')+' · 🟢 '+t('abastecimento','refuel')+'</div>';
+}
+async function saveVeh(reg,b){b.disabled=true;
+  const o={responsavel:$('#vf_responsavel').value.trim()||null,sector:$('#vf_sector').value.trim()||null,ativo:$('#vf_ativo').value==='1',tanque_l:$('#vf_tanque_l').value===''?null:+$('#vf_tanque_l').value,notas:$('#vf_notas').value.trim()||null,updated_at:new Date().toISOString()};
+  const {error}=await sb.from('frota_vehicles').update(o).eq('reg',reg);b.disabled=false;
+  if(error)return toast(t('Erro: ','Error: ')+error.message);Object.assign(D.V[reg],o);toast(t('Guardado','Saved'));shell();
+}
+
+/* ---------------- Workshop ---------------- */
+function visitTable(rows,live){
+  return '<div class="scroll"><table><tr><th>'+t('Viatura','Vehicle')+'</th><th>'+t('Entrada','In')+'</th><th>'+(live?t('Há','For'):t('Saída','Out'))+'</th><th class="r">'+t('Comb. entrada','Fuel in')+'</th><th class="r">'+(live?t('Comb. agora','Fuel now'):t('Comb. saída','Fuel out'))+'</th><th class="r">'+t('Abastecido','Refuelled')+'</th><th class="r">'+t('Km','Km')+'</th><th>'+t('Resultado','Result')+'</th></tr>'+
+  rows.map(v=>{const s=D.S[v.reg]||{},out=live?s.fuel_l:v.fuel_saida,km=(live?s.odometer_km:v.km_saida)-v.km_entrada;
+    const drops=D.fuel.filter(f=>f.visit_id===v.id&&f.tipo==='queda'),dl=drops.reduce((a,f)=>a+ +f.litros,0);
+    const res=drops.length?'<span class="pill red">'+drops.length+' '+t('queda(s)','drop(s)')+' · '+Lt(dl)+'</span>':v.alerta?'<span class="pill red">'+esc(t(v.alerta,'Fuel missing'))+'</span>':v.saida?'<span class="pill grn">✓ OK</span>':'<span class="pill amb">'+t('Na oficina','At workshop')+'</span>';
+    return '<tr class="click" onclick="visitDlg('+v.id+')"><td>'+vlab(v.reg)+'</td><td>'+dt(v.entrada)+'</td><td>'+(live?dur(v.entrada):dt(v.saida))+'</td><td class="r">'+Lt(v.fuel_entrada)+'</td><td class="r">'+Lt(out)+'</td><td class="r">'+(+v.abastecido_l?'+'+Lt(v.abastecido_l):'—')+'</td><td class="r">'+(isNaN(km)?'—':N(km,1))+'</td><td>'+res+'</td></tr>'}).join('')+'</table></div>';
+}
+let OF={st:''};
+function oficina(){
+  const rows=D.visits.filter(v=>!OF.st||(OF.st==='open'?!v.saida:OF.st==='flag'?(v.alerta||D.fuel.some(f=>f.visit_id===v.id&&f.tipo==='queda')):!!v.saida));
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Oficina','Workshop')+'</h2><p>'+t('Cada entrada e saída do perímetro da oficina (Fares) é registada sozinha, com quilómetros e combustível. Saídas curtas (teste) não fecham a visita.','Each entry and exit of the workshop geofence (Fares) is recorded automatically with km and fuel. Short trips out (test drives) do not close the visit.')+'</p></div></div>'+
+   '<div class="filters"><select onchange="OF.st=this.value;oficina()">'+[['',t('Todas as visitas','All visits')],['open',t('Na oficina agora','At the workshop now')],['done',t('Concluídas','Finished')],['flag',t('Com alerta','With alert')]].map(o=>'<option value="'+o[0]+'"'+(OF.st===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+   '<div class="card">'+(rows.length?visitTable(rows):'<div class="empty">'+t('Ainda sem visitas. A primeira aparece quando uma viatura entrar na Fares.','No visits yet. The first one appears when a vehicle enters Fares.')+'</div>')+'</div>';
+}
+function visitDlg(id){
+  const v=D.visits.find(x=>x.id===id),s=D.S[v.reg]||{},pl=D.P[v.place_id];
+  const fe=D.fuel.filter(f=>f.visit_id===id);const live=!v.saida;
+  const fuelOut=live?s.fuel_l:v.fuel_saida,kmOut=live?s.odometer_km:v.km_saida;
+  const used=v.fuel_entrada!=null&&fuelOut!=null?+v.fuel_entrada+ +v.abastecido_l-fuelOut:null,km=kmOut!=null&&v.km_entrada!=null?kmOut-v.km_entrada:null;
+  const exp=km!=null?km*(+D.cfg.consumo_ref_l100||20)/100+2:null;
+  openDlg(vname(v.reg)+' · '+(pl?pl.nome:t('Oficina','Workshop')),
+   '<div class="facts"><div><small>'+t('Entrada','In')+'</small><b>'+dt(v.entrada)+'</b></div><div><small>'+t('Saída','Out')+'</small><b>'+(live?t('ainda lá','still there'):dt(v.saida))+'</b><div class="small muted">'+dur(v.entrada,v.saida)+'</div></div>'+
+   '<div><small>'+t('Combustível entrada','Fuel in')+'</small><b>'+Lt(v.fuel_entrada)+'</b></div><div><small>'+t('Abastecido na visita','Refuelled during visit')+'</small><b>'+(+v.abastecido_l?'+'+Lt(v.abastecido_l):'—')+'</b></div>'+
+   '<div><small>'+(live?t('Combustível agora','Fuel now'):t('Combustível saída','Fuel out'))+'</small><b>'+Lt(fuelOut)+'</b></div><div><small>'+t('Usado','Used')+'</small><b>'+Lt(used)+'</b></div>'+
+   '<div><small>'+t('Km feitos','Km driven')+'</small><b>'+(km!=null?N(km,1)+' km':'—')+'</b>'+(v.test_drives?'<div class="small muted">'+v.test_drives+' '+t('saída(s) de teste','test drive(s)')+'</div>':'')+'</div><div><small>'+t('Uso normal p/ esses km','Normal use for those km')+'</small><b>'+Lt(exp)+'</b></div></div>'+
+   (used!=null&&exp!=null&&used-exp>=(+D.cfg.queda_min_l||5)?'<div class="card" style="background:#fff6f5;border-color:#f5c2c0">🔴 '+t('Faltam cerca de ','About ')+Lt(used-exp)+t(' além do uso normal.',' missing beyond normal use.')+'</div>':'')+
+   '<div class="card"><h3>⛽ '+t('Combustível durante a visita','Fuel during the visit')+'</h3>'+fuelTable(fe)+'</div>'+
+   '<div class="form"><label class="full">'+t('Notas (trabalho feito, explicação da oficina…)','Notes (work done, workshop explanation…)')+'<textarea id="vi_n" rows="3">'+esc(v.notas||'')+'</textarea></label><div class="full"><button class="btn pri" onclick="saveVisit('+id+',this)">'+t('Guardar','Save')+'</button></div></div>');
+}
+async function saveVisit(id,b){b.disabled=true;const n=$('#vi_n').value.trim()||null;const {error}=await sb.from('frota_visits').update({notas:n}).eq('id',id);b.disabled=false;if(error)return toast(error.message);D.visits.find(x=>x.id===id).notas=n;toast(t('Guardado','Saved'));dlg.close();}
+
+/* ---------------- Fuel ---------------- */
+function fuelTable(rows){
+  if(!rows.length)return '<div class="empty">'+t('Sem eventos.','No events.')+'</div>';
+  return '<div class="scroll"><table><tr><th>'+t('Data','Date')+'</th><th>'+t('Viatura','Vehicle')+'</th><th>'+t('Tipo','Type')+'</th><th class="r">'+t('Litros','Litres')+'</th><th class="r">'+t('Antes → depois','Before → after')+'</th><th>'+t('Local','Place')+'</th><th>'+t('Estado','Status')+'</th></tr>'+
+  rows.map(f=>'<tr class="click" onclick="fuelDlg('+f.id+')"><td>'+dt(f.inicio)+(f.fim&&f.fim!==f.inicio?'<div class="small muted">→ '+hm(f.fim)+'</div>':'')+'</td><td>'+vlab(f.reg)+'</td><td>'+(f.tipo==='queda'?'<span class="pill red">'+t('Queda','Drop')+'</span>':'<span class="pill grn">'+t('Abastecimento','Refuel')+'</span>')+'</td><td class="r"><b>'+(f.tipo==='queda'?'−':'+')+N(f.litros)+'</b></td><td class="r">'+(f.fuel_antes!=null?Lt(f.fuel_antes)+' → '+Lt(f.fuel_depois):'—')+'</td><td class="small">'+esc(f.local||'—')+'</td><td>'+(f.tipo==='queda'?'<span class="pill '+(f.estado==='Novo'?'red':f.estado==='Explicado'?'grn':'blu')+'">'+esc(estadoL(f.estado))+'</span>':'')+'</td></tr>').join('')+'</table></div>';
+}
+const estadoL=e=>({Novo:t('Novo','New'),Verificado:t('Verificado','Checked'),Explicado:t('Explicado','Explained'),Roubo:t('Confirmado roubo','Confirmed theft')})[e]||e;
+let FF={tipo:'',reg:''};
+function combustivel(){
+  const rows=D.fuel.filter(f=>(!FF.tipo||f.tipo===FF.tipo)&&(!FF.reg||f.reg===FF.reg));
+  const regs=[...new Set(D.fuel.map(f=>f.reg))].sort((a,b)=>vname(a)<vname(b)?-1:1);
+  const sum=tp=>rows.filter(f=>f.tipo===tp).reduce((s,f)=>s+ +f.litros,0);
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Combustível','Fuel')+'</h2><p>'+t('Abastecimentos vêm da Cartrack; quedas são detetadas pela app (≥ ','Refuels come from Cartrack; drops are detected by the app (≥ ')+N(D.cfg.queda_min_l,0)+t(' L em menos de 1 hora, com a viatura parada). Últimos 90 dias.',' L within 1 hour while the vehicle is parked). Last 90 days.')+'</p></div></div>'+
+   '<div class="filters"><select onchange="FF.tipo=this.value;combustivel()">'+[['',t('Todos','All')],['queda',t('Quedas','Drops')],['abastecimento',t('Abastecimentos','Refuels')]].map(o=>'<option value="'+o[0]+'"'+(FF.tipo===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+
+   '<select onchange="FF.reg=this.value;combustivel()"><option value="">'+t('Todas as viaturas','All vehicles')+'</option>'+regs.map(r=>'<option value="'+esc(r)+'"'+(FF.reg===r?' selected':'')+'>'+esc(vname(r))+'</option>').join('')+'</select></div>'+
+   '<div class="kpis"><div class="kpi"><small>'+t('Abastecido','Refuelled')+'</small><div>'+Lt(sum('abastecimento'))+'</div></div><div class="kpi'+(sum('queda')?' hot':'')+'"><small>'+t('Perdido em quedas','Lost in drops')+'</small><div>'+Lt(sum('queda'))+'</div></div></div>'+
+   '<div class="card">'+fuelTable(rows)+'</div>';
+}
+function fuelDlg(id){
+  const f=D.fuel.find(x=>x.id===id);
+  openDlg((f.tipo==='queda'?t('Queda de combustível','Fuel drop'):t('Abastecimento','Refuel'))+' · '+vname(f.reg),
+   '<div class="facts"><div><small>'+t('Litros','Litres')+'</small><b>'+(f.tipo==='queda'?'−':'+')+Lt(f.litros)+'</b></div><div><small>'+t('Quando','When')+'</small><b>'+dt(f.inicio)+(f.fim&&f.fim!==f.inicio?' → '+hm(f.fim):'')+'</b></div>'+
+   (f.fuel_antes!=null?'<div><small>'+t('Antes → depois','Before → after')+'</small><b>'+Lt(f.fuel_antes)+' → '+Lt(f.fuel_depois)+'</b></div>':'')+'<div><small>'+t('Km','Odometer')+'</small><b>'+KM(f.km)+'</b></div><div><small>'+t('Local','Place')+'</small><b style="font-size:13px">'+esc(f.local||'—')+'</b>'+(f.lat?'<div class="small"><a target="_blank" rel="noopener" href="https://maps.google.com/?q='+f.lat+','+f.lng+'">'+t('mapa','map')+'</a></div>':'')+'</div><div><small>'+t('Fonte','Source')+'</small><b>'+(f.fonte==='cartrack'?'Cartrack':t('Detetado pela app','Detected by the app'))+'</b></div></div>'+
+   (f.tipo==='queda'?'<div class="form"><label>'+t('Estado','Status')+'<select id="fe_e">'+['Novo','Verificado','Explicado','Roubo'].map(e=>'<option value="'+e+'"'+(f.estado===e?' selected':'')+'>'+estadoL(e)+'</option>').join('')+'</select></label><label class="full">'+t('Nota','Note')+'<textarea id="fe_n" rows="2">'+esc(f.nota||'')+'</textarea></label><div class="full"><button class="btn pri" onclick="saveFuel('+id+',this)">'+t('Guardar','Save')+'</button></div></div>':''));
+}
+async function saveFuel(id,b){b.disabled=true;const o={estado:$('#fe_e').value,nota:$('#fe_n').value.trim()||null};const {error}=await sb.from('frota_fuel_events').update(o).eq('id',id);b.disabled=false;if(error)return toast(error.message);Object.assign(D.fuel.find(x=>x.id===id),o);toast(t('Guardado','Saved'));dlg.close();shell()}
+
+/* ---------------- Alerts ---------------- */
+function alertList(rows){
+  if(!rows.length)return '<div class="empty">'+t('Sem alertas.','No alerts.')+'</div>';
+  return rows.map(a=>'<div class="al'+(a.lido?' read':'')+'"><span class="dot '+a.gravidade+'"></span><div style="flex:1"><b>'+esc(a.titulo)+'</b><pre>'+esc(a.texto||'')+'</pre><div class="small muted">'+dt(a.ts)+'</div></div>'+(a.lido?'':'<button class="btn sm" onclick="readAlert('+a.id+')">✓</button>')+'</div>').join('');
+}
+let AF='novos';
+function alertas(){
+  const rows=D.alerts.filter(a=>AF==='todos'||(AF==='novos'?!a.lido:a.gravidade==='alta'));
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Alertas','Alerts')+'</h2><p>'+t('Os mesmos alertas chegam ao seu Telegram.','The same alerts reach your Telegram.')+'</p></div>'+(D.alerts.some(a=>!a.lido)?'<button class="btn" onclick="readAll(this)">'+t('Marcar tudo como visto','Mark all as read')+'</button>':'')+'</div>'+
+   '<div class="filters"><select onchange="AF=this.value;alertas()">'+[['novos',t('Por ver','Unread')],['alta',t('Importantes','Important')],['todos',t('Todos','All')]].map(o=>'<option value="'+o[0]+'"'+(AF===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div><div class="card">'+alertList(rows)+'</div>';
+}
+async function readAlert(id){await sb.from('frota_alerts').update({lido:true}).eq('id',id);D.alerts.find(a=>a.id===id).lido=true;shell()}
+async function readAll(b){b.disabled=true;await sb.from('frota_alerts').update({lido:true}).eq('lido',false);D.alerts.forEach(a=>a.lido=true);shell()}
+
+/* ---------------- Settings ---------------- */
+function definicoes(){
+  const c=D.cfg,i=c.sync_info||{};
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Definições','Settings')+'</h2></div></div>'+
+   '<div class="card"><h3>📍 '+t('Oficinas (geofences)','Workshops (geofences)')+'</h3><div class="scroll"><table><tr><th>'+t('Nome','Name')+'</th><th>'+t('Latitude','Latitude')+'</th><th>'+t('Longitude','Longitude')+'</th><th>'+t('Raio (m)','Radius (m)')+'</th><th>'+t('Ativa','Active')+'</th><th></th></tr>'+
+   D.places.map(p=>'<tr><td><input id="pn'+p.id+'" value="'+esc(p.nome)+'" style="width:100%"></td><td><input id="pa'+p.id+'" value="'+p.lat+'" size="10"></td><td><input id="po'+p.id+'" value="'+p.lng+'" size="10"></td><td><input id="pr'+p.id+'" type="number" value="'+p.raio_m+'" style="width:80px"></td><td><input id="pt'+p.id+'" type="checkbox"'+(p.ativo?' checked':'')+'></td><td><button class="btn sm" onclick="savePlace('+p.id+',this)">'+t('Guardar','Save')+'</button> <a class="small" target="_blank" rel="noopener" href="https://maps.google.com/?q='+p.lat+','+p.lng+'">'+t('mapa','map')+'</a></td></tr>').join('')+
+   '</table></div><p class="small muted">'+t('Para outra oficina: abra o local no Google Maps, copie as coordenadas e adicione.','For another workshop: open the place on Google Maps, copy the coordinates and add it.')+' <button class="btn sm" onclick="addPlace(this)">+ '+t('Adicionar oficina','Add workshop')+'</button></p></div>'+
+   '<div class="card"><h3>⚙️ '+t('Regras dos alertas','Alert rules')+'</h3><div class="form">'+
+   [['queda_min_l',t('Queda mínima para alerta (L, em 1 hora, parada)','Minimum drop to alert (L, within 1 hour, parked)')],['abast_min_l',t('Abastecimento mínimo a registar (L)','Minimum refuel to record (L)')],['idle_min',t('Ralenti — alerta após (min)','Idling — alert after (min)')],['saida_min',t('Visita fecha após sair por (min)','Visit closes after being out for (min)')],['consumo_ref_l100',t('Consumo normal de referência (L/100 km)','Normal consumption reference (L/100 km)')]].map(f=>'<label>'+f[1]+'<input type="number" id="cf_'+f[0]+'" value="'+esc(c[f[0]])+'"></label>').join('')+
+   '<label>'+t('Alerta de ralenti','Idling alert')+'<select id="cf_idle_alert_where"><option value="oficina"'+(c.idle_alert_where==='oficina'?' selected':'')+'>'+t('Só na oficina','Only at the workshop')+'</option><option value="sempre"'+(c.idle_alert_where==='sempre'?' selected':'')+'>'+t('Em qualquer lugar','Anywhere')+'</option></select></label>'+
+   '<div class="full"><button class="btn pri" onclick="saveCfg(this)">'+t('Guardar','Save')+'</button></div></div></div>'+
+   '<div class="card"><h3>🔌 '+t('Ligação Cartrack','Cartrack connection')+'</h3><p>'+t('Usa as contas API já guardadas no sistema RH (Definições → Cartrack). Leitura a cada minuto; abastecimentos a cada 10 minutos.','Uses the API accounts already saved in the HR system (Settings → Cartrack). Reads every minute; refuels every 10 minutes.')+'</p>'+
+   '<div class="facts"><div><small>'+t('Última leitura','Last read')+'</small><b>'+dt(c.sync_at)+'</b></div><div><small>'+t('Duração','Duration')+'</small><b>'+(i.last_ms?N(i.last_ms/1000,1)+' s':'—')+'</b></div><div><small>'+t('Erros','Errors')+'</small><b>'+esc(i.last_err||t('nenhum','none'))+'</b></div></div></div>';
+}
+async function savePlace(id,b){b.disabled=true;const o={nome:$('#pn'+id).value.trim(),lat:+$('#pa'+id).value,lng:+$('#po'+id).value,raio_m:+$('#pr'+id).value,ativo:$('#pt'+id).checked};
+  if(!o.nome||isNaN(o.lat)||isNaN(o.lng)||!o.raio_m){b.disabled=false;return toast(t('Verifique os valores','Check the values'))}
+  const {error}=await sb.from('frota_places').update(o).eq('id',id);b.disabled=false;if(error)return toast(error.message);toast(t('Guardado','Saved'));await refresh()}
+async function addPlace(b){const ll=prompt(t('Coordenadas (ex.: -25.9542, 32.5827)','Coordinates (e.g. -25.9542, 32.5827)'));if(!ll)return;const m=ll.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);if(!m)return toast(t('Coordenadas inválidas','Invalid coordinates'));
+  const nome=prompt(t('Nome da oficina','Workshop name'));if(!nome)return;const {error}=await sb.from('frota_places').insert({nome:nome.trim(),lat:+m[1],lng:+m[2],raio_m:150});if(error)return toast(error.message);await refresh()}
+async function saveCfg(b){b.disabled=true;const o={};['queda_min_l','abast_min_l','idle_min','saida_min','consumo_ref_l100'].forEach(k=>o[k]=+$('#cf_'+k).value);o.idle_alert_where=$('#cf_idle_alert_where').value;
+  if(Object.values(o).some(v=>typeof v==='number'&&(isNaN(v)||v<=0))){b.disabled=false;return toast(t('Verifique os valores','Check the values'))}
+  const {error}=await sb.from('frota_settings').update(o).eq('id',1);b.disabled=false;if(error)return toast(error.message);Object.assign(D.cfg,o);toast(t('Guardado','Saved'))}
+
+/* ---------------- session ---------------- */
+async function syncNow(b){b.disabled=true;try{const {data:{session}}=await sb.auth.getSession();const r=await fetch(SB_URL+'/functions/v1/frota-sync',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SB_PK},body:'{}'});const j=await r.json();if(j.error)toast(j.error)}catch(e){toast(String(e.message||e))}await refresh();}
+async function refresh(){try{await load();if(!dlg.open)shell()}catch(e){toast(t('Erro: ','Error: ')+(e.message||e))}}
+function loginView(msg){$('#app').innerHTML='<div class="login"><h2>Fleet Control</h2><p class="muted">Madi Group · '+t('entre com a mesma conta do Provider Payments','sign in with your Provider Payments account')+'</p><input id="lg_e" placeholder="Email" autocomplete="username"><input id="lg_p" type="password" placeholder="'+t('Palavra-passe','Password')+'" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')login(this)"><button class="btn pri" style="width:100%;margin-top:14px" onclick="login(this)">'+t('Entrar','Sign in')+'</button><p class="small" style="color:#a1170f">'+esc(msg||'')+'</p></div>'}
+async function login(b){b.disabled=true;let em=$('#lg_e').value.trim().toLowerCase();if(!em.includes('@'))em=em.replace(/\s+/g,'.')+'@'+USER_DOMAIN;
+  const {error}=await sb.auth.signInWithPassword({email:em,password:$('#lg_p').value});b.disabled=false;if(error)return loginView(t('Email ou palavra-passe errados','Wrong email or password'));start()}
+async function logout(){await sb.auth.signOut();loginView()}
+async function start(){
+  const {data:{session}}=await sb.auth.getSession();if(!session)return loginView();
+  const {data:me}=await sb.from('frota_users').select('role,nome').eq('user_id',session.user.id).maybeSingle();
+  if(!me){await sb.auth.signOut();return loginView(t('Esta conta não tem acesso à Fleet Control.','This account has no access to Fleet Control.'))}
+  ME=me;$('#app').innerHTML='<p class="muted" style="padding:30px">'+t('A carregar…','Loading…')+'</p>';
+  try{await load()}catch(e){return loginView(String(e.message||e))}
+  shell();setInterval(refresh,60000);
+}
+addEventListener('hashchange',()=>{const p=location.hash.slice(1);if(p&&p!==PAGE&&PAGES.some(x=>x[0]===p)){PAGE=p;shell()}});
+document.documentElement.lang=LANG;start();
+</script>
+</body>
+</html>

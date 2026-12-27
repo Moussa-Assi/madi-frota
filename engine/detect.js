@@ -19,8 +19,13 @@ export function step(st0, r, places, cfg) {
   if (near) {
     if (st.out_since) { acts.push({ t: 'test_drive', from: st.out_since, km: r.km != null && st.out_km != null ? +(r.km - st.out_km).toFixed(1) : null }); st.out_since = null; }
     if (st.place_id !== near.p.id) { st.place_id = near.p.id; if (near.p.tipo === 'oficina' && !st.visit_id) st.cand = { ts: r.ts, km: r.km, fuel: r.fuel }; }
-    // a visit counts only when the engine is switched off inside the geofence (driving past does not count); entry time = arrival
-    if (st.cand && !st.visit_id && !r.ignition) { acts.push({ t: 'visit_open', place: near.p, entrada: st.cand.ts, km: st.cand.km, fuel: st.cand.fuel }); st.cand = null; }
+    // a visit counts when the engine is switched off inside the geofence, or the vehicle stays stopped inside for visita_min (default 10) minutes
+    // even with the engine on; driving past does not count. Entry time = arrival.
+    if (st.cand && !st.visit_id) {
+      if ((+r.speed || 0) < 5) { if (!st.cand.stop) st.cand.stop = r.ts; } else st.cand.stop = null;
+      const why = !r.ignition ? 'motor' : st.cand.stop && mins(st.cand.stop, r.ts) >= (+cfg.visita_min || 10) ? 'tempo' : null;
+      if (why) { acts.push({ t: 'visit_open', place: near.p, entrada: st.cand.ts, km: st.cand.km, fuel: st.cand.fuel, why }); st.cand = null; }
+    }
   } else if (st.place_id) {
     const p = places.find(x => x.id === st.place_id);
     const far = !p || r.lat == null || distM(r.lat, r.lng, p.lat, p.lng) > p.raio_m + 60;

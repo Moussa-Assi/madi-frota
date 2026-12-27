@@ -117,6 +117,7 @@ async function load(){
     sb.from('frota_settings').select('*').eq('id',1).maybeSingle()]);
   const err=q.find(r=>r.error);if(err)throw err.error;
   [D.veh,D.st,D.places,D.visits,D.fuel,D.alerts]=q.slice(0,6).map(r=>r.data||[]);D.cfg=q[6].data||{};
+  D.visits=D.visits.filter(v=>v.estado!=='Passagem');   // drive-pasts (engine never off) are not workshop visits
   D.V=Object.fromEntries(D.veh.map(v=>[v.reg,v]));D.S=Object.fromEntries(D.st.map(s=>[s.reg,s]));D.P=Object.fromEntries(D.places.map(p=>[p.id,p]));
 }
 const vname=reg=>{const v=D.V[reg];return v?(v.placa||reg):reg};
@@ -220,7 +221,7 @@ function visitTable(rows,live){
 let OF={st:''};
 function oficina(){
   const rows=D.visits.filter(v=>!OF.st||(OF.st==='open'?!v.saida:OF.st==='flag'?(v.alerta||D.fuel.some(f=>f.visit_id===v.id&&f.tipo==='queda')):!!v.saida));
-  $('#main').innerHTML='<div class="head"><div><h2>'+t('Oficina','Workshop')+'</h2><p>'+t('Cada entrada e saída do perímetro da oficina (Fares) é registada sozinha, com quilómetros e combustível. Saídas curtas (teste) não fecham a visita.','Each entry and exit of the workshop geofence (Fares) is recorded automatically with km and fuel. Short trips out (test drives) do not close the visit.')+'</p></div></div>'+
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Oficina','Workshop')+'</h2><p>'+t('Uma visita conta quando a viatura entra no perímetro da oficina (Fares) e desliga o motor — passar ao lado não conta. Quilómetros e combustível são registados à chegada e à saída; saídas curtas (teste) não fecham a visita.','A visit counts when the vehicle enters the workshop geofence (Fares) and switches the engine off — driving past does not count. Km and fuel are recorded on arrival and exit; short trips out (test drives) do not close the visit.')+'</p></div></div>'+
    '<div class="filters"><select onchange="OF.st=this.value;oficina()">'+[['',t('Todas as visitas','All visits')],['open',t('Na oficina agora','At the workshop now')],['done',t('Concluídas','Finished')],['flag',t('Com alerta','With alert')]].map(o=>'<option value="'+o[0]+'"'+(OF.st===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
    '<div class="card">'+(rows.length?visitTable(rows):'<div class="empty">'+t('Ainda sem visitas. A primeira aparece quando uma viatura entrar na Fares.','No visits yet. The first one appears when a vehicle enters Fares.')+'</div>')+'</div>';
 }

@@ -11,7 +11,6 @@ const mins = (a, b) => (Date.parse(b) - Date.parse(a)) / 60000;
 export function step(st0, r, places, cfg) {
   const st = { ...(st0 || {}) }, acts = [];
   const dropMin = +cfg.queda_min_l || 5, idleMin = +cfg.idle_min || 5;
-  const dt = st.ts ? Math.max(0, mins(st.ts, r.ts)) : 0;
 
   // ---- place (geofence). Leaving for less than saida_min (test drive) keeps the workshop visit open.
   const outMin = +cfg.saida_min || 120;
@@ -19,12 +18,14 @@ export function step(st0, r, places, cfg) {
   if (r.lat != null) for (const p of places) { const d = distM(r.lat, r.lng, p.lat, p.lng); if (d <= p.raio_m && (!near || d < near.d)) near = { p, d }; }
   if (near) {
     if (st.out_since) { acts.push({ t: 'test_drive', from: st.out_since, km: r.km != null && st.out_km != null ? +(r.km - st.out_km).toFixed(1) : null }); st.out_since = null; }
-    if (st.place_id !== near.p.id) { st.place_id = near.p.id; if (near.p.tipo === 'oficina' && !st.visit_id) acts.push({ t: 'visit_open', place: near.p }); }
+    if (st.place_id !== near.p.id) { st.place_id = near.p.id; if (near.p.tipo === 'oficina' && !st.visit_id) st.cand = { ts: r.ts, km: r.km, fuel: r.fuel }; }
+    // a visit counts only when the engine is switched off inside the geofence (driving past does not count); entry time = arrival
+    if (st.cand && !st.visit_id && !r.ignition) { acts.push({ t: 'visit_open', place: near.p, entrada: st.cand.ts, km: st.cand.km, fuel: st.cand.fuel }); st.cand = null; }
   } else if (st.place_id) {
     const p = places.find(x => x.id === st.place_id);
     const far = !p || r.lat == null || distM(r.lat, r.lng, p.lat, p.lng) > p.raio_m + 60;
     if (far && !st.out_since) { st.out_since = r.ts; st.out_km = st.odometer_km ?? r.km; st.out_fuel = st.fuel_l ?? r.fuel; if (st.visit_id) acts.push({ t: 'left', km: st.out_km, fuel: st.out_fuel }); }
-    if (!st.visit_id && far) { st.place_id = null; st.out_since = null; }
+    if (!st.visit_id && far) { st.place_id = null; st.out_since = null; st.cand = null; }
     else if (st.out_since && mins(st.out_since, r.ts) >= outMin) {
       acts.push({ t: 'visit_close', saida: st.out_since, km: st.out_km, fuel: st.out_fuel });
       st.place_id = null; st.out_since = null;

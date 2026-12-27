@@ -103,9 +103,9 @@ async function syncStatus(accs: Acc[], cfg: any) {
       for (const x of acts as any[]) {
         if (x.t === 'reading') await sql`insert into public.frota_readings (reg, ts, lat, lng, speed, ignition, idling, odometer_km, fuel_l, place_id) values (${reg}, ${r.ts}, ${r.lat}, ${r.lng}, ${r.speed}, ${r.ignition}, ${r.idling}, ${r.km}, ${r.fuel}, ${st.place_id ?? null})`;
         if (x.t === 'visit_open') {
-          const row = (await sql`insert into public.frota_visits (reg, place_id, entrada, km_entrada, fuel_entrada) values (${reg}, ${x.place.id}, ${r.ts}, ${r.km}, ${r.fuel}) returning id`)[0];
+          const row = (await sql`insert into public.frota_visits (reg, place_id, entrada, km_entrada, fuel_entrada) values (${reg}, ${x.place.id}, ${x.entrada}, ${x.km}, ${x.fuel}) returning id`)[0];
           st.visit_id = row.id;
-          await alert(reg, 'oficina_entrada', 'media', `${name} entered ${x.place.nome}`, `🕒 ${dmy(r.ts)}\n🛣️ ${r.km != null ? Math.round(r.km).toLocaleString('en-US') + ' km' : '—'}\n⛽ ${L(r.fuel)}`, 'visit:' + row.id);
+          await alert(reg, 'oficina_entrada', 'media', `${name} entered ${x.place.nome}`, `🕒 arrived ${dmy(x.entrada)} · engine off ${hm(r.ts)}\n🛣️ ${x.km != null ? Math.round(x.km).toLocaleString('en-US') + ' km' : '—'}\n⛽ ${L(x.fuel)}`, 'visit:' + row.id);
         }
         if (x.t === 'left' && st.visit_id) await alert(reg, 'oficina_saida_temp', 'info', `${name} left the workshop`, `🕒 ${dmy(r.ts)} · ⛽ ${L(x.fuel)}\nIf it does not come back within ${cfg.saida_min} min, the visit is closed.`, 'visit:' + st.visit_id);
         if (x.t === 'test_drive' && st.visit_id) await sql`update public.frota_visits set test_drives = test_drives + 1, test_km = test_km + ${x.km || 0} where id = ${st.visit_id}`;

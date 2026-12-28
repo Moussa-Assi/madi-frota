@@ -3,9 +3,13 @@
 // keeps the live state, stores readings on change, opens/closes workshop visits (Fares geofence),
 // detects sudden fuel drops while parked and idling at the workshop; every 10 min reads Cartrack refuels (/fuel/fills).
 // Alerts go to frota_alerts (in-app) and to Telegram (same bot as HR / Provider Payments).
+// Every 3 min per active vehicle: reads Cartrack's event feed → speeding (by speed zone), harsh braking/acceleration/cornering,
+// idling, after-hours use, power/tamper events (frota_events, frota_daily). Every 15 min: vehicle health (frota_health):
+// no signal, not used for N working days, weak battery, not charging, low fuel. Daily summary at resumo_hora.
 // Cartrack credentials: private.props CARTRACK_USER/PASS and CARTRACK{2..9}_USER/PASS (saved in HR → Settings → Cartrack).
 import postgres from 'npm:postgres@3.4.5';
-import { step } from './detect.js';
+import { step, distM } from './detect.js';
+import { processEvents, checkHealth, localParts } from './behave.js';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 3, idle_timeout: 20 });
 const SB_URL = Deno.env.get('SUPABASE_URL')!, SB_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -20,6 +24,7 @@ const loc = (iso: string) => new Date(Date.parse(iso) + 2 * 3600e3).toISOString(
 const hm = (iso: string) => loc(iso).slice(11);
 const dmy = (iso: string) => { const s = loc(iso); return s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11); };
 const L = (v: number | null | undefined) => (v == null ? '—' : (Math.round(+v * 10) / 10).toLocaleString('en-US') + ' L');
+const ctTime = (ms: number) => new Date(ms + 2 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');   // Cartrack wants Maputo local time
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 
 type Acc = { n: number; u: string; p: string; label: string };
@@ -37,7 +42,7 @@ async function ct(a: Acc, path: string) {
 }
 async function ctAll(a: Acc, path: string) {
   let out: any[] = [];
-  for (let pg = 1; pg <= 10; pg++) { const j = await ct(a, path + (path.includes('?') ? '&' : '?') + 'per_page=100&page=' + pg); out = out.concat(j.data || []); if (!j.meta || pg >= (j.meta.last_page || 1)) break; }
+  for (let pg = 1; pg <= 10; pg++) { const j = await ct(a, path + (path.includes('?') ? '&' : '?') + 'limit=1000&page=' + pg); out = out.concat(j.data || []); if (!j.meta || pg >= (j.meta.last_page || 1)) break; }
   return out;
 }
 
@@ -95,10 +100,20 @@ async function syncStatus(accs: Acc[], cfg: any) {
         ts: ts(d.event_ts) || new Date().toISOString(), lat: d.location?.latitude ?? null, lng: d.location?.longitude ?? null,
         speed: +d.speed || 0, ignition: !!d.ignition, idling: !!d.idling, km: d.odometer != null ? +d.odometer / 1000 : null,
         fuel: v.sensor_combustivel && d.fuel?.level != null ? +d.fuel.level : null, fuel_ts: ts(d.fuel?.updated), local: d.location?.position_description || '',
+        vext: d.vext != null && +d.vext > 1 ? +d.vext : null,
       };
       const st0 = states[reg] || {};
       if (st0.ts && Date.parse(r.ts) <= Date.parse(st0.ts)) continue;   // no new data from the unit
       const { st, acts } = step(st0, r, places, cfg);
+      const b = st.b = { ...(st0.b || {}) };          // behaviour state (events feed) — voltage + last use also from live status
+      if (r.ignition) { b.last_on = r.ts; if (!st0.ignition) b.s_on = r.ts; } else if (st0.ignition) b.s_off = r.ts;
+      if (r.vext != null) {
+        if (r.vext > 20) b.v24 = true;
+        if (r.ignition && r.speed >= 10 && (!b.v_run || !b.v_run.length || Date.parse(r.ts) - Date.parse(b.v_run[b.v_run.length - 1][0]) >= 60e3)) b.v_run = (b.v_run || []).concat([[r.ts, r.vext]]).slice(-20);
+        if (!r.ignition && (b.s_off || b.last_on) && (Date.parse(r.ts) - Date.parse(b.s_off || b.last_on)) >= 7200e3) b.v_park = [r.ts, r.vext];
+        b.vext = [r.ts, r.vext];
+      }
+      if (v.sensor_combustivel) { if (r.fuel != null && r.fuel <= 0.5) b.fuel_zero_since ||= r.ts; else if (r.fuel != null) delete b.fuel_zero_since; }
       const name = v.placa + (v.responsavel ? ' (' + v.responsavel + ')' : '');
       for (const x of acts as any[]) {
         if (x.t === 'reading') await sql`insert into public.frota_readings (reg, ts, lat, lng, speed, ignition, idling, odometer_km, fuel_l, place_id) values (${reg}, ${r.ts}, ${r.lat}, ${r.lng}, ${r.speed}, ${r.ignition}, ${r.idling}, ${r.km}, ${r.fuel}, ${st.place_id ?? null})`;
@@ -135,7 +150,7 @@ async function syncStatus(accs: Acc[], cfg: any) {
             `⛽ ${L(x.antes)} → ${L(x.depois)}\n🕒 between ${hm(x.inicio)} and ${hm(x.fim)} (${dmy(x.fim).slice(0, 5)})\n📍 ${pl ? pl.nome : r.local || '—'}\n🔑 Engine ${x.ignition ? 'on' : 'off'} · not moving`, 'fuel:' + ev.id);
         }
         if (x.t === 'drop_update' && st.drop_event_id) await sql`update public.frota_fuel_events set litros = ${x.litros}, fuel_depois = ${x.depois}, fim = ${x.fim} where id = ${st.drop_event_id}`;
-        if (x.t === 'idle') await alert(reg, 'ralenti', 'media', `${name} idling ${x.min} min${x.place ? ' at ' + x.place.nome : ''}`, `🕒 since ${hm(st.idle_since)} · ⛽ ${L(r.fuel)}`, '');
+        if (x.t === 'idle' && !cfg.eventos_on) await alert(reg, 'ralenti', 'media', `${name} idling ${x.min} min${x.place ? ' at ' + x.place.nome : ''}`, `🕒 since ${hm(st.idle_since)} · ⛽ ${L(r.fuel)}`, '');
       }
       if (!st.drop_open) st.drop_event_id = null;
       await sql`insert into public.frota_state (reg, ts, lat, lng, local, speed, ignition, idling, odometer_km, fuel_l, fuel_ts, place_id, visit_id, idle_since, det, updated_at)
@@ -176,6 +191,147 @@ async function syncFills(accs: Acc[], cfg: any, fromDay: string, toDay: string) 
   return added;
 }
 
+/* ---------- driving behaviour: Cartrack event feed ---------- */
+const evMap = (e: any) => ({ id: e.event_id, ts: ts(e.event_ts)!, desc: e.event_description, speed: e.speed, odo_km: e.odometer != null ? +e.odometer / 1000 : null,
+  lat: e.latitude, lng: e.longitude, local: e.position_description || '', ignition: !!e.ignition, vext: e.vext });
+async function fetchEvents(a: Acc, reg: string, fromMs: number, toMs: number) {
+  let out: any[] = [];
+  for (let pg = 1; pg <= 8; pg++) {
+    const j = await ct(a, `/vehicles/${encodeURIComponent(reg)}/events?start_timestamp=${encodeURIComponent(ctTime(fromMs))}&end_timestamp=${encodeURIComponent(ctTime(toMs))}&limit=1000&page=${pg}`);
+    out = out.concat(j.data || []); if (!j.meta || pg >= (j.meta.last_page || 1)) break;
+  }
+  return out.map(evMap).filter(e => e.ts).sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : +x.id - +y.id));
+}
+async function ctx() {
+  const zones = (await sql`select * from public.frota_zones where ativo`).map((z: any) => ({ ...z, lat: +z.lat, lng: +z.lng, raio_m: +z.raio_m }));
+  const places = (await sql`select id, nome, tipo, lat, lng, raio_m from public.frota_places where ativo`).map((p: any) => ({ ...p, lat: +p.lat, lng: +p.lng, raio_m: +p.raio_m }));
+  const place = (lat: number, lng: number) => (lat == null ? null : places.find((p: any) => distM(lat, lng, p.lat, p.lng) <= p.raio_m) || null);
+  return { zones, place };
+}
+async function saveRows(reg: string, motorista: string | null, rows: any[]) {
+  for (const x of rows) await sql`insert into public.frota_events (reg, tipo, inicio, fim, dur_min, speed, limite, zona, lat, lng, local, gravidade, motorista, ext, extra)
+    values (${reg}, ${x.tipo}, ${x.inicio}, ${x.fim}, ${x.dur_min}, ${x.speed}, ${x.limite}, ${x.zona}, ${x.lat}, ${x.lng}, ${x.local}, ${x.gravidade}, ${motorista}, ${x.ext}, ${x.extra ? sql.json(x.extra) : null})
+    on conflict (ext) do update set fim = excluded.fim, dur_min = excluded.dur_min, speed = excluded.speed, limite = excluded.limite, zona = excluded.zona, gravidade = excluded.gravidade, extra = excluded.extra`;
+}
+async function saveDays(reg: string, days: any, replace: boolean) {
+  for (const [dia, x] of Object.entries(days) as any) {
+    const km = x.odo_min != null ? +(x.odo_max - x.odo_min).toFixed(1) : null;
+    if (replace) await sql`insert into public.frota_daily (reg, dia, odo_min, odo_max, km, ign_n, primeiro, ultimo, ralenti_min, motor_min)
+      values (${reg}, ${dia}, ${x.odo_min}, ${x.odo_max}, ${km}, ${x.ign_n}, ${x.primeiro}, ${x.ultimo}, ${x.ralenti_min}, ${x.motor_min})
+      on conflict (reg, dia) do update set odo_min = excluded.odo_min, odo_max = excluded.odo_max, km = excluded.km, ign_n = excluded.ign_n, primeiro = excluded.primeiro, ultimo = excluded.ultimo, ralenti_min = excluded.ralenti_min, motor_min = excluded.motor_min`;
+    else await sql`insert into public.frota_daily (reg, dia, odo_min, odo_max, km, ign_n, primeiro, ultimo, ralenti_min, motor_min)
+      values (${reg}, ${dia}, ${x.odo_min}, ${x.odo_max}, ${km}, ${x.ign_n}, ${x.primeiro}, ${x.ultimo}, ${x.ralenti_min}, ${x.motor_min})
+      on conflict (reg, dia) do update set odo_min = least(frota_daily.odo_min, excluded.odo_min), odo_max = greatest(frota_daily.odo_max, excluded.odo_max),
+        km = greatest(frota_daily.odo_max, excluded.odo_max) - least(frota_daily.odo_min, excluded.odo_min), ign_n = frota_daily.ign_n + excluded.ign_n,
+        primeiro = least(frota_daily.primeiro, excluded.primeiro), ultimo = greatest(frota_daily.ultimo, excluded.ultimo),
+        ralenti_min = frota_daily.ralenti_min + excluded.ralenti_min, motor_min = frota_daily.motor_min + excluded.motor_min`;
+  }
+}
+async function syncEvents(accs: Acc[], cfg: any, budgetMs: number) {
+  const t0 = Date.now(), now = Date.now();
+  const A = Object.fromEntries(accs.map(a => [a.n, a]));
+  const { zones, place } = await ctx();
+  const list = await sql`select v.reg, coalesce(v.placa, v.reg) placa, v.responsavel, v.acc, v.classe, s.ts, coalesce(s.det->'b', '{}'::jsonb) b
+    from public.frota_vehicles v join public.frota_state s on s.reg = v.reg where v.ativo and v.espelho_de is null`;
+  const due = list.map((v: any) => ({ ...v, b: v.b || {} }))
+    .filter((v: any) => { const f = +(v.b.fetched || 0); return now - f >= 170e3 && (!v.b.cur || Date.parse(v.ts) > Date.parse(v.b.cur) - 300e3 || now - f >= 3600e3); })
+    .sort((x: any, y: any) => +(x.b.fetched || 0) - +(y.b.fetched || 0));
+  let n = 0, ev = 0; const errs: string[] = [];
+  for (const v of due) {
+    if (Date.now() - t0 > budgetMs || !A[v.acc]) break;
+    const from = v.b.cur ? Date.parse(v.b.cur) - 120e3 : now - 1800e3, to = Math.min(now - 60e3, from + 864e5);
+    let evs: any[];
+    try { evs = await fetchEvents(A[v.acc], v.reg, from, to); } catch (e) { errs.push(v.reg + ': ' + String((e as Error).message).slice(0, 80)); continue; }
+    const name = v.placa + (v.responsavel ? ' (' + v.responsavel + ')' : '');
+    const r = processEvents(v.b, evs, { reg: v.reg, classe: v.classe, place }, zones, cfg, new Date(to).toISOString(), true);
+    await saveRows(v.reg, v.responsavel, r.rows); await saveDays(v.reg, r.days, false);
+    for (const x of r.alerts as any[]) {
+      if (x.t === 'excesso') await alert(v.reg, 'excesso', 'alta', `${name} speeding ${x.max} km/h (limit ${x.lim})`, `🕒 ${dmy(x.inicio)}\n📍 ${x.local || '—'}\n🚦 ${x.zona} · ${x.max - x.lim} km/h over`, 'ev:' + v.reg + '|excesso|' + x.inicio);
+      if (x.t === 'ralenti') await alert(v.reg, 'ralenti', 'media', `${name} idling ${x.min} min`, `🕒 since ${dmy(x.inicio)}${x.fim ? ' → ' + hm(x.fim) : ' (engine still running)'}\n📍 ${x.local || '—'}`, 'ev:' + v.reg + '|ralenti|' + x.inicio);
+      if (x.t === 'energia') await alert(v.reg, 'energia', 'alta', `${name}: tracker ${String(x.desc).toLowerCase().replace(/_/g, ' ')}`, `🕒 ${dmy(x.ts)}\n📍 ${x.local || '—'}${x.vext ? '\n🔋 ' + x.vext + ' V' : ''}\nPossible power cut or tampering with the tracker.`, '');
+    }
+    const b = { ...r.st, cur: new Date(to).toISOString(), fetched: now };
+    await sql`update public.frota_state set det = jsonb_set(coalesce(det, '{}'::jsonb), '{b}', coalesce(det->'b', '{}'::jsonb) || ${sql.json(b)}) where reg = ${v.reg}`;
+    n++; ev += evs.length;
+  }
+  return { n, ev, due: due.length, errs };
+}
+// history: whole days, replaces daily rows, no alerts. Returns where it stopped (time budget).
+async function backfillEvents(accs: Acc[], cfg: any, from: string, to: string, regs: string[] | null, budgetMs: number) {
+  const t0 = Date.now(); const A = Object.fromEntries(accs.map(a => [a.n, a])); const { zones, place } = await ctx();
+  const list = await sql`select reg, responsavel, acc, classe from public.frota_vehicles where ativo and espelho_de is null order by reg`;
+  const out: any = { done: [], next: null };
+  for (const v of list) {
+    if (regs && !regs.includes(v.reg)) continue;
+    if (Date.now() - t0 > budgetMs) { out.next = v.reg; break; }
+    let st: any = {}, rows = 0;
+    for (let d = from; d <= to; d = new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)) {
+      const a = Date.parse(d + 'T00:00:00+02:00'), evs = await fetchEvents(A[v.acc], v.reg, a, a + 864e5 - 1000);
+      const r = processEvents(st, evs, { reg: v.reg, classe: v.classe, place }, zones, cfg, new Date(Math.min(Date.now(), a + 864e5 + 7200e3)).toISOString(), false);
+      st = r.st; rows += r.rows.length;
+      await saveRows(v.reg, v.responsavel, r.rows); await saveDays(v.reg, r.days, true);
+    }
+    // keep the newest knowledge (last use, battery) in the live state
+    const keep: any = {}; for (const k of ['last_on', 'v24', 'v_park', 'v_run']) if (st[k] != null) keep[k] = st[k];
+    await sql`update public.frota_state set det = jsonb_set(coalesce(det, '{}'::jsonb), '{b}', ${sql.json(keep)} || coalesce(det->'b', '{}'::jsonb)) where reg = ${v.reg}`;
+    out.done.push(v.reg + ':' + rows);
+  }
+  return out;
+}
+
+/* ---------- vehicle health ---------- */
+async function syncHealth(cfg: any) {
+  const nowIso = new Date().toISOString();
+  const list = await sql`select v.*, coalesce(v.placa, v.reg) placa_, s.ts, s.local, s.ignition, s.fuel_l, coalesce(s.det->'b', '{}'::jsonb) b,
+      (select max(r.ts) from public.frota_readings r where r.reg = v.reg and r.ignition) rd_on
+    from public.frota_vehicles v join public.frota_state s on s.reg = v.reg where v.ativo and v.espelho_de is null`;
+  const open = await sql`select * from public.frota_health where aberto`;
+  let opened = 0, closed = 0;
+  for (const v of list) {
+    const b = { ...(v.b || {}) }; if (!b.last_on && v.rd_on) b.last_on = new Date(v.rd_on).toISOString();
+    const mine = open.filter((h: any) => h.reg === v.reg);
+    const s = { ts: v.ts ? new Date(v.ts).toISOString() : null, local: v.local, ignition: v.ignition, fuel_l: v.fuel_l };
+    const now = checkHealth(v, s, b, cfg, nowIso, new Set(mine.map((h: any) => h.tipo)));
+    const name = v.placa_ + (v.responsavel ? ' (' + v.responsavel + ')' : '');
+    for (const c of now) {
+      const txt = c.texto.replace(/(\d{4}-\d\d-\d\dT[\d:.]+Z)/g, (m: string) => dmy(m));
+      const h = mine.find((x: any) => x.tipo === c.tipo);
+      if (!h) {
+        const row = (await sql`insert into public.frota_health (reg, tipo, nivel, titulo, texto, valor) values (${v.reg}, ${c.tipo}, ${c.nivel}, ${c.titulo}, ${txt}, ${c.valor}) returning id`)[0];
+        await alert(v.reg, 'saude_' + c.tipo, c.nivel, `${name} ${c.titulo}`, txt, 'health:' + row.id); opened++;
+      } else {
+        const up = h.nivel !== 'alta' && c.nivel === 'alta';
+        await sql`update public.frota_health set nivel = ${c.nivel}, titulo = ${c.titulo}, texto = ${txt}, valor = ${c.valor}, atualizado = now() where id = ${h.id}`;
+        if (up) await alert(v.reg, 'saude_' + c.tipo, 'alta', `${name} ${c.titulo}`, txt, 'health:' + h.id);
+      }
+    }
+    for (const h of mine) if (!now.find((c: any) => c.tipo === h.tipo)) { await sql`update public.frota_health set aberto = false, fechado_em = now() where id = ${h.id}`; closed++; }
+  }
+  return { opened, closed };
+}
+
+/* ---------- daily summary (Telegram + in-app) ---------- */
+async function dailySummary(day: string) {
+  const a = day + 'T00:00:00+02:00', z = new Date(Date.parse(a) + 864e5).toISOString();
+  const rows = await sql`select v.reg, coalesce(v.placa, v.reg) placa, v.responsavel,
+      count(*) filter (where e.tipo = 'excesso') exc, max(e.speed) filter (where e.tipo = 'excesso') vmax, count(*) filter (where e.tipo = 'excesso' and e.gravidade = 'alta') exc_g,
+      count(*) filter (where e.tipo in ('travagem','aceleracao','curva','brusco')) harsh,
+      count(*) filter (where e.tipo = 'fora_horario') fh, coalesce(sum((e.extra->>'km')::numeric) filter (where e.tipo = 'fora_horario'), 0) fh_km,
+      (select ralenti_min from public.frota_daily d where d.reg = v.reg and d.dia = ${day}) idle, (select km from public.frota_daily d where d.reg = v.reg and d.dia = ${day}) km
+    from public.frota_vehicles v left join public.frota_events e on e.reg = v.reg and e.inicio >= ${a} and e.inicio < ${z}
+    where v.ativo and v.espelho_de is null group by v.reg, v.placa, v.responsavel`;
+  const act = rows.filter((r: any) => +r.exc || +r.harsh || +r.fh || +r.idle >= 15)
+    .map((r: any) => ({ ...r, pts: +r.exc * 2 + +r.exc_g * 5 + +r.harsh * 3 + +r.fh * 2 + Math.floor(+r.idle / 15) }))
+    .sort((x: any, y: any) => y.pts - x.pts);
+  const health = await sql`select h.*, coalesce(v.placa, v.reg) placa from public.frota_health h join public.frota_vehicles v on v.reg = h.reg where h.aberto order by (h.nivel = 'alta') desc, h.desde`;
+  const tot = { km: rows.reduce((s: number, r: any) => s + +(r.km || 0), 0), exc: act.reduce((s: number, r: any) => s + +r.exc, 0), harsh: act.reduce((s: number, r: any) => s + +r.harsh, 0) };
+  let t = `🛣️ ${Math.round(tot.km).toLocaleString('en-US')} km · 🚨 ${tot.exc} speeding · ⚠️ ${tot.harsh} harsh\n`;
+  t += act.length ? '\n<b>Driving</b>\n' + act.slice(0, 12).map((r: any) => `• ${r.placa}${r.responsavel ? ' (' + r.responsavel + ')' : ''}: ` + [
+    +r.exc ? `${r.exc} speeding (max ${r.vmax})` : '', +r.harsh ? `${r.harsh} harsh` : '', +r.idle >= 15 ? `idling ${Math.round(+r.idle)} min` : '', +r.fh ? `after hours ${r.fh}× ${(+r.fh_km).toFixed(0)} km` : ''].filter(Boolean).join(', ')).join('\n') : '\n✅ No driving issues today\n';
+  if (health.length) t += '\n\n<b>Vehicle health</b>\n' + health.slice(0, 12).map((h: any) => `${h.nivel === 'alta' ? '🔴' : '🟠'} ${h.placa}: ${h.titulo}`).join('\n');
+  await alert(null, 'resumo', 'info', `Daily summary ${day.slice(8, 10)}/${day.slice(5, 7)}`, t, 'resumo:' + day);
+}
+
 async function run(force = false) {
   const t0 = Date.now();
   const cfg = (await sql`select * from public.frota_settings where id = 1`)[0];
@@ -192,8 +348,14 @@ async function run(force = false) {
     out.fills = await syncFills(accs, cfg, from, today); info.fills_at = now; info.fills_day = today;
   }
   if (!info.prune_day || info.prune_day < today) { await sql`delete from public.frota_readings where ts < now() - make_interval(days => ${+cfg.retencao_dias})`; info.prune_day = today; }
+  if (cfg.eventos_on) {
+    out.events = await syncEvents(accs, cfg, Math.max(5e3, 40e3 - (Date.now() - t0)));
+    const lh = localParts(new Date().toISOString()).hour;
+    if (force || !info.health_at || now - info.health_at > 15 * 60e3) { out.health = await syncHealth(cfg); info.health_at = now; }
+    if (lh >= +cfg.resumo_hora && info.sum_day !== today) { await dailySummary(today); info.sum_day = today; }
+  }
   out.sent = await sendTelegram();
-  info.last_ms = Date.now() - t0; info.last_err = out.status.errs?.length ? out.status.errs.join(' | ') : null;
+  info.last_ms = Date.now() - t0; info.last_err = [...(out.status.errs || []), ...(out.events?.errs || [])].join(' | ') || null;
   await sql`update public.frota_settings set sync_at = now(), sync_info = ${sql.json(info)} where id = 1`;
   return out;
 }
@@ -219,6 +381,11 @@ Deno.serve(async req => {
       const cfg = (await sql`select * from public.frota_settings where id = 1`)[0];
       return J({ added: await syncFills(await accounts(), cfg, String(b.from), String(b.to || b.from)) });
     }
+    if (b.op === 'events_backfill' && byKey) {   // { from, to, regs? } → whole days of history
+      const cfg = (await sql`select * from public.frota_settings where id = 1`)[0];
+      return J(await backfillEvents(await accounts(), cfg, String(b.from), String(b.to || b.from), b.regs || null, +b.budget || 100e3));
+    }
+    if (b.op === 'summary' && byKey) { await dailySummary(String(b.day)); return J({ ok: true }); }
     if (b.op === 'probe' && byKey) {   // diagnostics: raw Cartrack GET
       const a = (await accounts()).find(x => x.n === (+b.acc || 1))!;
       return J(await ct(a, String(b.path)));

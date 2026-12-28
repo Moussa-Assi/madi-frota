@@ -103,19 +103,24 @@ function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('on');clea
 function openDlg(title,html){$('#dlgT').textContent=title;$('#dlgB').innerHTML=html;if(!dlg.open)dlg.showModal()}
 
 let D={},PAGE=location.hash.slice(1)||'painel',ME=null;
-const PAGES=[['painel','Painel','Overview'],['viaturas','Viaturas','Vehicles'],['oficina','Oficina','Workshop'],['combustivel','Combustível','Fuel'],['alertas','Alertas','Alerts'],['definicoes','Definições','Settings']];
+const PAGES=[['painel','Painel','Overview'],['viaturas','Viaturas','Vehicles'],['oficina','Oficina','Workshop'],['combustivel','Combustível','Fuel'],['conducao','Condução','Driving'],['saude','Saúde','Health'],['alertas','Alertas','Alerts'],['definicoes','Definições','Settings']];
 
 async function load(){
   const since=new Date(Date.now()-90*864e5).toISOString();
   const q=await Promise.all([
     sb.from('frota_vehicles').select('*').is('espelho_de',null).order('placa'),
-    sb.from('frota_state').select('reg,ts,lat,lng,local,speed,ignition,idling,odometer_km,fuel_l,fuel_ts,place_id,visit_id,idle_since'),
+    sb.from('frota_state').select('reg,ts,lat,lng,local,speed,ignition,idling,odometer_km,fuel_l,fuel_ts,place_id,visit_id,idle_since,b:det->b'),
     sb.from('frota_places').select('*').order('id'),
     sb.from('frota_visits').select('*').order('entrada',{ascending:false}).limit(500),
     sb.from('frota_fuel_events').select('*').gte('inicio',since).order('inicio',{ascending:false}).limit(2000),
     sb.from('frota_alerts').select('*').order('id',{ascending:false}).limit(300),
-    sb.from('frota_settings').select('*').eq('id',1).maybeSingle()]);
+    sb.from('frota_settings').select('*').eq('id',1).maybeSingle(),
+    sb.from('frota_events').select('id,reg,tipo,inicio,fim,dur_min,speed,limite,zona,lat,lng,local,gravidade,motorista,extra').gte('inicio',since).neq('tipo','outro').order('inicio',{ascending:false}).limit(8000),
+    sb.from('frota_daily').select('reg,dia,km,ralenti_min,motor_min,ign_n,primeiro,ultimo').gte('dia',since.slice(0,10)).limit(5000),
+    sb.from('frota_health').select('*').or('aberto.eq.true,fechado_em.gte.'+new Date(Date.now()-60*864e5).toISOString()).order('desde',{ascending:false}).limit(500),
+    sb.from('frota_zones').select('*').order('id')]);
   const err=q.find(r=>r.error);if(err)throw err.error;
+  [D.ev,D.daily,D.health,D.zones]=q.slice(7).map(r=>r.data||[]);
   [D.veh,D.st,D.places,D.visits,D.fuel,D.alerts]=q.slice(0,6).map(r=>r.data||[]);D.cfg=q[6].data||{};
   D.visits=D.visits.filter(v=>v.estado!=='Passagem');   // drive-pasts (engine never off) are not workshop visits
   D.V=Object.fromEntries(D.veh.map(v=>[v.reg,v]));D.S=Object.fromEntries(D.st.map(s=>[s.reg,s]));D.P=Object.fromEntries(D.places.map(p=>[p.id,p]));
@@ -139,7 +144,7 @@ function shell(){
     '<div class="lang"><button class="'+(LANG==='pt'?'on':'')+'" onclick="setLang(\'pt\')">PT</button><button class="'+(LANG==='en'?'on':'')+'" onclick="setLang(\'en\')">EN</button></div>'+
     '<button class="btn ghost sm" onclick="logout()">'+t('Sair','Sign out')+'</button></div>'+
     '<nav class="chips">'+PAGES.map(p=>'<button class="chip'+(PAGE===p[0]?' on':'')+'" onclick="go(\''+p[0]+'\')">'+t(p[1],p[2])+(p[0]==='alertas'&&open?'<span class="n">'+open+'</span>':'')+'</button>').join('')+'</nav></div><main id="main"></main>';
-  ({painel,viaturas,oficina,combustivel,alertas,definicoes})[PAGE]();
+  ({painel,viaturas,oficina,combustivel,conducao,saude,alertas,definicoes})[PAGE]();
 }
 function go(p){PAGE=p;location.hash=p;shell();scrollTo(0,0)}
 function setLang(l){LANG=l;LS.set('frota-lang',l);document.documentElement.lang=l;shell()}
@@ -157,7 +162,10 @@ function painel(){
    '<div class="kpi'+(atW.length?' hot':'')+'"><small>'+t('Na oficina agora','At the workshop now')+'</small><div>'+atW.length+'</div></div>'+
    '<div class="kpi'+(open.length?' hot':'')+'"><small>'+t('Alertas por ver','Unread alerts')+'</small><div>'+open.length+'</div></div>'+
    '<div class="kpi"><small>'+t('Quedas de combustível (30 dias)','Fuel drops (30 days)')+'</small><div>'+drops.length+' · '+Lt(sum(drops))+'</div></div>'+
-   '<div class="kpi"><small>'+t('Abastecimentos (30 dias)','Refuels (30 days)')+'</small><div>'+fills.length+' · '+Lt(sum(fills))+'</div></div></div>'+
+   '<div class="kpi"><small>'+t('Abastecimentos (30 dias)','Refuels (30 days)')+'</small><div>'+fills.length+' · '+Lt(sum(fills))+'</div></div>'+
+   (()=>{const h=D.health.filter(x=>x.aberto),s7=Date.now()-7*864e5,ex=D.ev.filter(e=>e.tipo==='excesso'&&Date.parse(e.inicio)>s7);
+     return '<div class="kpi click'+(h.some(x=>x.nivel==='alta')?' hot':'')+'" style="cursor:pointer" onclick="go(\'saude\')"><small>'+t('Problemas de saúde abertos','Open health issues')+'</small><div>'+h.length+'</div></div>'+
+       '<div class="kpi" style="cursor:pointer" onclick="go(\'conducao\')"><small>'+t('Excessos de velocidade (7 dias)','Speeding (7 days)')+'</small><div>'+ex.length+' · '+ex.filter(e=>e.gravidade==='alta').length+' '+t('graves','severe')+'</div></div>'})()+'</div>'+
    '<div class="grid2"><div><div class="card"><h3>🔧 '+t('Na oficina agora','At the workshop now')+'</h3>'+(atW.length?visitTable(atW,true):'<div class="empty">'+t('Nenhuma viatura na oficina.','No vehicle at the workshop.')+'</div>')+'</div>'+
    '<div class="card"><h3>⛽ '+t('Últimos eventos de combustível','Latest fuel events')+'</h3>'+fuelTable(D.fuel.slice(0,10))+'</div></div>'+
    '<div><div class="card"><h3>🔔 '+t('Alertas recentes','Recent alerts')+' <button class="btn sm" onclick="go(\'alertas\')">'+t('Ver todos','See all')+'</button></h3>'+alertList(D.alerts.slice(0,12))+'</div></div></div>';
@@ -188,9 +196,12 @@ async function vehDlg(reg){
    [['responsavel',t('Responsável / motorista','Driver')],['sector',t('Sector','Sector')]].map(f=>'<label>'+f[1]+'<input id="vf_'+f[0]+'" value="'+esc(v[f[0]]||'')+'"></label>').join('')+
    '<label>'+t('Ativa','Active')+'<select id="vf_ativo"><option value="1"'+(v.ativo?' selected':'')+'>'+t('Sim','Yes')+'</option><option value="0"'+(!v.ativo?' selected':'')+'>'+t('Não (vendida / fora de uso)','No (sold / out of use)')+'</option></select></label>'+
    '<label>'+t('Capacidade do tanque (L)','Tank capacity (L)')+'<input type="number" id="vf_tanque_l" value="'+esc(v.tanque_l??'')+'"></label>'+
+   '<label>'+t('Classe (limite de velocidade)','Class (speed limit)')+'<select id="vf_classe"><option value="ligeiro"'+(v.classe!=='pesado'?' selected':'')+'>'+t('Ligeiro','Light')+'</option><option value="pesado"'+(v.classe==='pesado'?' selected':'')+'>'+t('Pesado / camião','Heavy / truck')+'</option></select></label>'+
    '<label class="full">'+t('Notas','Notes')+'<textarea id="vf_notas" rows="2">'+esc(v.notas||'')+'</textarea></label>'+
    '<div class="full small muted">'+esc([v.marca,v.modelo,v.ano,v.cor].filter(Boolean).join(' · '))+' · '+t('Chassis ','Chassis ')+esc(v.chassis||'—')+' · '+t('Conta Cartrack: ','Cartrack account: ')+esc(v.conta||'')+'</div>'+
    '<div class="full"><button class="btn pri" onclick="saveVeh(\''+reg+'\',this)">'+t('Guardar','Save')+'</button></div></div></div>'+
+   (()=>{const h=D.health.filter(x=>x.reg===reg&&x.aberto),ev=D.ev.filter(e=>e.reg===reg).slice(0,40);
+     return (h.length?'<div class="card"><h3>🩺 '+t('Saúde','Health')+'</h3>'+healthList(h)+'</div>':'')+'<div class="card"><h3>🚦 '+t('Condução — últimos eventos','Driving — latest events')+'</h3>'+evTable(ev,false)+'</div>'})()+
    '<div class="card"><h3>🔧 '+t('Visitas à oficina','Workshop visits')+'</h3>'+(vis.length?visitTable(vis):'<div class="empty">'+t('Ainda sem visitas registadas.','No visits recorded yet.')+'</div>')+'</div>'+
    '<div class="card"><h3>⛽ '+t('Eventos de combustível (90 dias)','Fuel events (90 days)')+'</h3>'+fuelTable(fe)+'</div>';
 }
@@ -205,7 +216,7 @@ function fuelChart(R,fe,cap){
   return '<svg class="chart" viewBox="0 0 '+W+' '+H+'">'+ax+'<path d="'+d+'" fill="none" stroke="#1F3864" stroke-width="2"/>'+ev+'</svg><div class="small muted">🔴 '+t('queda','drop')+' · 🟢 '+t('abastecimento','refuel')+'</div>';
 }
 async function saveVeh(reg,b){b.disabled=true;
-  const o={responsavel:$('#vf_responsavel').value.trim()||null,sector:$('#vf_sector').value.trim()||null,ativo:$('#vf_ativo').value==='1',tanque_l:$('#vf_tanque_l').value===''?null:+$('#vf_tanque_l').value,notas:$('#vf_notas').value.trim()||null,updated_at:new Date().toISOString()};
+  const o={responsavel:$('#vf_responsavel').value.trim()||null,sector:$('#vf_sector').value.trim()||null,ativo:$('#vf_ativo').value==='1',tanque_l:$('#vf_tanque_l').value===''?null:+$('#vf_tanque_l').value,classe:$('#vf_classe').value,notas:$('#vf_notas').value.trim()||null,updated_at:new Date().toISOString()};
   const {error}=await sb.from('frota_vehicles').update(o).eq('reg',reg);b.disabled=false;
   if(error)return toast(t('Erro: ','Error: ')+error.message);Object.assign(D.V[reg],o);toast(t('Guardado','Saved'));shell();
 }
@@ -269,6 +280,68 @@ function fuelDlg(id){
 }
 async function saveFuel(id,b){b.disabled=true;const o={estado:$('#fe_e').value,nota:$('#fe_n').value.trim()||null};const {error}=await sb.from('frota_fuel_events').update(o).eq('id',id);b.disabled=false;if(error)return toast(error.message);Object.assign(D.fuel.find(x=>x.id===id),o);toast(t('Guardado','Saved'));dlg.close();shell()}
 
+/* ---------------- Driving behaviour ---------------- */
+const EVT={excesso:['Excesso de velocidade','Speeding','red'],travagem:['Travagem brusca','Harsh braking','amb'],aceleracao:['Aceleração brusca','Harsh acceleration','amb'],curva:['Curva brusca','Harsh cornering','amb'],brusco:['Manobra brusca','Harsh event','amb'],ralenti:['Ralenti','Idling','blu'],fora_horario:['Fora de horas','After hours','blu'],energia:['Energia / tracker','Power / tracker','red']};
+const evPill=e=>{const x=EVT[e.tipo]||[e.tipo,e.tipo,''];return '<span class="pill '+(e.gravidade==='alta'?'red':x[2])+'">'+t(x[0],x[1])+'</span>'};
+const evInfo=e=>e.tipo==='excesso'?'<b>'+e.speed+' km/h</b> <span class="muted">/ '+e.limite+' · '+esc(e.zona||'')+'</span>'+(+e.dur_min?' · '+N(e.dur_min,1)+' min':'')
+  :e.tipo==='ralenti'?'<b>'+N(e.dur_min,0)+' min</b>'+(e.zona?' · '+esc(e.zona):'')
+  :e.tipo==='fora_horario'?'<b>'+(e.extra&&e.extra.km!=null?N(e.extra.km,1)+' km':'—')+'</b> · '+t('motor ','engine ')+N(e.dur_min,0)+' min'+(e.fim?' · '+t('até ','until ')+hm(e.fim):'')
+  :e.speed!=null?e.speed+' km/h':'';
+function evTable(rows,showVeh=true){
+  if(!rows.length)return '<div class="empty">'+t('Sem eventos.','No events.')+'</div>';
+  return '<div class="scroll"><table><tr><th>'+t('Quando','When')+'</th>'+(showVeh?'<th>'+t('Viatura','Vehicle')+'</th>':'')+'<th>'+t('Tipo','Type')+'</th><th>'+t('Detalhe','Detail')+'</th><th>'+t('Local','Place')+'</th></tr>'+
+   rows.map(e=>'<tr><td style="white-space:nowrap">'+dt(e.inicio)+'</td>'+(showVeh?'<td>'+vlab(e.reg)+'</td>':'')+'<td>'+evPill(e)+'</td><td>'+evInfo(e)+'</td><td class="small">'+esc(e.local||'—')+(e.lat?' · <a target="_blank" rel="noopener" href="https://maps.google.com/?q='+e.lat+','+e.lng+'">'+t('mapa','map')+'</a>':'')+'</td></tr>').join('')+'</table></div>';
+}
+const HARSH_T=['travagem','aceleracao','curva','brusco'];
+function evPoints(e){return e.tipo==='excesso'?(e.gravidade==='alta'?5:e.gravidade==='media'?2:1):HARSH_T.includes(e.tipo)?3:e.tipo==='fora_horario'?2:e.tipo==='energia'?5:0}
+let CF={dias:30,reg:'',tipo:''};
+function conducao(){
+  const since=Date.now()-CF.dias*864e5,sinceD=new Date(since+2*3600e3).toISOString().slice(0,10);
+  const ev=D.ev.filter(e=>Date.parse(e.inicio)>=since),days=D.daily.filter(d=>d.dia>=sinceD);
+  const act=D.veh.filter(v=>v.ativo);
+  const rank=act.map(v=>{const E=ev.filter(e=>e.reg===v.reg),Dd=days.filter(d=>d.reg===v.reg);
+    const km=Dd.reduce((s,d)=>s+ +(d.km||0),0),idle=Dd.reduce((s,d)=>s+ +(d.ralenti_min||0),0);
+    const pts=E.reduce((s,e)=>s+evPoints(e),0)+Math.floor(idle/15);const p100=km>0?pts*100/km:pts;
+    const ex=E.filter(e=>e.tipo==='excesso');
+    return {v,km,idle,pts,p100,score:Math.max(0,Math.round(100-p100*2)),ex:ex.length,exg:ex.filter(e=>e.gravidade==='alta').length,vmax:Math.max(0,...ex.map(e=>+e.speed)),
+      tr:E.filter(e=>e.tipo==='travagem').length,ac:E.filter(e=>e.tipo==='aceleracao').length,cu:E.filter(e=>e.tipo==='curva'||e.tipo==='brusco').length,fh:E.filter(e=>e.tipo==='fora_horario').length,
+      fhkm:E.filter(e=>e.tipo==='fora_horario').reduce((s,e)=>s+ +((e.extra||{}).km||0),0)}}).sort((a,b)=>a.score-b.score||b.pts-a.pts);
+  const rows=ev.filter(e=>(!CF.reg||e.reg===CF.reg)&&(!CF.tipo||(CF.tipo==='brusco'?HARSH_T.includes(e.tipo):e.tipo===CF.tipo)));
+  const tot=k=>rank.reduce((s,r)=>s+r[k],0);
+  const sc=v=>'<span class="pill '+(v>=85?'grn':v>=65?'amb':'red')+'">'+v+'</span>';
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Condução','Driving')+'</h2><p>'+t('Eventos da Cartrack: excesso de velocidade (pelo limite da zona + ','Cartrack events: speeding (zone limit + ')+(D.cfg.tol_kmh||10)+t(' km/h de tolerância), travagens, acelerações e curvas bruscas, ralenti, uso fora de horas. Pontuação 100 = perfeita; penalizações por 100 km.',' km/h tolerance), harsh braking, acceleration and cornering, idling, after-hours use. Score 100 = perfect; penalties per 100 km.')+'</p></div></div>'+
+   '<div class="filters"><select onchange="CF.dias=+this.value;conducao()">'+[[7,t('7 dias','7 days')],[30,t('30 dias','30 days')],[90,t('90 dias','90 days')]].map(o=>'<option value="'+o[0]+'"'+(CF.dias===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+
+   '<select onchange="CF.reg=this.value;conducao()"><option value="">'+t('Todas as viaturas','All vehicles')+'</option>'+act.map(v=>'<option value="'+esc(v.reg)+'"'+(CF.reg===v.reg?' selected':'')+'>'+esc(vname(v.reg))+'</option>').join('')+'</select>'+
+   '<select onchange="CF.tipo=this.value;conducao()"><option value="">'+t('Todos os tipos','All types')+'</option>'+[['excesso',t('Excesso de velocidade','Speeding')],['brusco',t('Travagem / aceleração / curva','Braking / acceleration / cornering')],['ralenti',t('Ralenti','Idling')],['fora_horario',t('Fora de horas','After hours')],['energia',t('Energia / tracker','Power / tracker')]].map(o=>'<option value="'+o[0]+'"'+(CF.tipo===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+   '<div class="kpis"><div class="kpi"><small>'+t('Quilómetros','Kilometres')+'</small><div>'+KM(tot('km'))+'</div></div><div class="kpi'+(tot('exg')?' hot':'')+'"><small>'+t('Excessos (graves)','Speeding (severe)')+'</small><div>'+tot('ex')+' ('+tot('exg')+')</div></div>'+
+   '<div class="kpi"><small>'+t('Travagens / acelerações / curvas','Braking / acceleration / cornering')+'</small><div>'+tot('tr')+' / '+tot('ac')+' / '+tot('cu')+'</div></div><div class="kpi"><small>'+t('Ralenti','Idling')+'</small><div>'+N(tot('idle')/60,1)+' h</div></div><div class="kpi"><small>'+t('Uso fora de horas','After-hours use')+'</small><div>'+tot('fh')+' · '+KM(tot('fhkm'))+'</div></div></div>'+
+   '<div class="card scroll"><h3>🏁 '+t('Classificação (pior primeiro)','Ranking (worst first)')+'</h3><table><tr><th>'+t('Viatura','Vehicle')+'</th><th class="r">'+t('Pontuação','Score')+'</th><th class="r">Km</th><th class="r">'+t('Excessos','Speeding')+'</th><th class="r">'+t('Vel. máx.','Max speed')+'</th><th class="r">'+t('Trav.','Brake')+'</th><th class="r">'+t('Acel.','Accel.')+'</th><th class="r">'+t('Curva','Corner')+'</th><th class="r">'+t('Ralenti','Idling')+'</th><th class="r">'+t('Fora de horas','After hours')+'</th></tr>'+
+   rank.map(r=>'<tr class="click" onclick="CF.reg=\''+r.v.reg+'\';conducao()"><td>'+vlab(r.v.reg)+'</td><td class="r">'+sc(r.score)+'</td><td class="r">'+KM(r.km)+'</td><td class="r">'+(r.ex?r.ex+(r.exg?' <span class="pill red">'+r.exg+'</span>':''):'—')+'</td><td class="r">'+(r.vmax?r.vmax+' km/h':'—')+'</td><td class="r">'+(r.tr||'—')+'</td><td class="r">'+(r.ac||'—')+'</td><td class="r">'+(r.cu||'—')+'</td><td class="r">'+(r.idle>=1?N(r.idle/60,1)+' h':'—')+'</td><td class="r">'+(r.fh?r.fh+'× · '+N(r.fhkm,0)+' km':'—')+'</td></tr>').join('')+'</table></div>'+
+   '<div class="card"><h3>📋 '+t('Eventos','Events')+' ('+rows.length+')'+(CF.reg?' <button class="btn sm" onclick="CF.reg=\'\';conducao()">✕ '+esc(vname(CF.reg))+'</button>':'')+'</h3>'+evTable(rows.slice(0,400))+(rows.length>400?'<div class="small muted">'+t('A mostrar os 400 mais recentes.','Showing the latest 400.')+'</div>':'')+'</div>';
+}
+
+/* ---------------- Vehicle health ---------------- */
+const HT={sem_sinal:['Sem sinal do tracker','Tracker silent'],sem_uso:['Sem uso','Not used'],bateria:['Bateria','Battery'],carga:['Carga (alternador)','Charging (alternator)'],combustivel_baixo:['Combustível baixo','Low fuel'],sensor_combustivel:['Sensor de combustível','Fuel sensor']};
+function healthList(rows){
+  if(!rows.length)return '<div class="empty">'+t('Nenhum problema aberto. ✅','No open issues. ✅')+'</div>';
+  return rows.map(h=>'<div class="al'+(h.aberto?'':' read')+'"><span class="dot '+h.nivel+'"></span><div style="flex:1"><b>'+esc(vname(h.reg))+' · '+esc(t((HT[h.tipo]||[h.tipo])[0],(HT[h.tipo]||[h.tipo,h.tipo])[1]))+'</b><pre>'+esc(h.titulo)+'\n'+esc(h.texto||'')+'</pre><div class="small muted">'+t('Desde ','Since ')+dt(h.desde)+(h.aberto?' · '+dur(h.desde):' · '+t('resolvido ','resolved ')+dt(h.fechado_em))+'</div></div></div>').join('');
+}
+function saude(){
+  const open=D.health.filter(h=>h.aberto).sort((a,b)=>(b.nivel==='alta')-(a.nivel==='alta')),closed=D.health.filter(h=>!h.aberto).slice(0,30);
+  const act=D.veh.filter(v=>v.ativo);
+  const V=(x,b)=>x?N(x[1],1)+' V':'—';
+  const vcls=(x,b,run)=>{if(!x)return '';const k=b&&b.v24?2:1,v=+x[1];return run?(v<(+D.cfg.carga_min||13)*k-(k>1?1:0)?'red':'grn'):(v<(+D.cfg.bat_critica||11.8)*k-(k>1?0.4:0)?'red':v<(+D.cfg.bat_baixa||12.2)*k-(k>1?0.4:0)?'amb':'grn')};
+  const med=a=>{if(!a||!a.length)return null;const s=a.map(x=>+x[1]).sort((x,y)=>x-y);return [a[a.length-1][0],s[Math.floor(s.length/2)]]};
+  $('#main').innerHTML='<div class="head"><div><h2>'+t('Saúde das viaturas','Vehicle health')+'</h2><p>'+t('Verificado a cada 15 min: tracker sem sinal (> ','Checked every 15 min: tracker silent (> ')+(D.cfg.sem_sinal_h||26)+' h), '+t('viatura sem uso (≥ ','vehicle not used (≥ ')+(D.cfg.sem_uso_dias||2)+t(' dias úteis), bateria fraca com a viatura parada, alternador sem carga, combustível baixo.',' working days), weak battery while parked, alternator not charging, low fuel.')+'</p></div></div>'+
+   '<div class="card"><h3>🩺 '+t('Problemas abertos','Open issues')+' ('+open.length+')</h3>'+healthList(open)+'</div>'+
+   '<div class="card scroll"><h3>🚗 '+t('Estado de cada viatura','Each vehicle')+'</h3><table><tr><th>'+t('Viatura','Vehicle')+'</th><th>'+t('Último uso (motor)','Last used (engine)')+'</th><th>'+t('Último sinal','Last signal')+'</th><th class="r">'+t('Bateria parada','Battery parked')+'</th><th class="r">'+t('Carga a andar','Charging running')+'</th><th style="min-width:140px">'+t('Combustível','Fuel')+'</th><th>'+t('Problemas','Issues')+'</th></tr>'+
+   act.map(v=>{const s=D.S[v.reg]||{},b=s.b||{},hs=open.filter(h=>h.reg===v.reg),last=s.ignition?s.ts:b.last_on,run=med(b.v_run);
+     return '<tr class="click" onclick="vehDlg(\''+v.reg+'\')"><td>'+vlab(v.reg)+'<div class="small muted">'+(b.v24?'24 V':'12 V')+' · '+esc(v.classe==='pesado'?t('pesado','heavy'):t('ligeiro','light'))+'</div></td><td>'+(last?ago(last)+'<div class="small muted">'+dt(last)+'</div>':'—')+'</td><td>'+(s.ts?ago(s.ts):'—')+'</td>'+
+       '<td class="r">'+(b.v_park?'<span class="pill '+vcls(b.v_park,b)+'">'+V(b.v_park)+'</span><div class="small muted">'+ago(b.v_park[0])+'</div>':'—')+'</td><td class="r">'+(run?'<span class="pill '+vcls(run,b,1)+'">'+V(run)+'</span>':'—')+'</td><td>'+fuelBar(v,s)+'</td><td>'+(hs.length?hs.map(h=>'<span class="pill '+(h.nivel==='alta'?'red':'amb')+'">'+esc(t((HT[h.tipo]||[h.tipo])[0],(HT[h.tipo]||[h.tipo,h.tipo])[1]))+'</span>').join(' '):'<span class="pill grn">OK</span>')+'</td></tr>'}).join('')+'</table>'+
+   '<p class="small muted">'+t('Bateria parada: tensão lida ≥ 2 h depois de desligar (12 V: normal ≥ 12,4 V; fraca < ','Parked battery: voltage read ≥ 2 h after switching off (12 V: normal ≥ 12.4 V; weak < ')+(D.cfg.bat_baixa||12.2)+t(' V). Carga: tensão com o motor ligado (normal 13,6–14,6 V). Camiões 24 V: o dobro.',' V). Charging: voltage with the engine on (normal 13.6–14.6 V). 24 V trucks: double.')+'</p></div>'+
+   (closed.length?'<div class="card"><h3>✔️ '+t('Resolvidos (60 dias)','Resolved (60 days)')+'</h3>'+healthList(closed)+'</div>':'');
+}
+
 /* ---------------- Alerts ---------------- */
 function alertList(rows){
   if(!rows.length)return '<div class="empty">'+t('Sem alertas.','No alerts.')+'</div>';
@@ -291,9 +364,14 @@ function definicoes(){
    D.places.map(p=>'<tr><td><input id="pn'+p.id+'" value="'+esc(p.nome)+'" style="width:100%"></td><td><input id="pa'+p.id+'" value="'+p.lat+'" size="10"></td><td><input id="po'+p.id+'" value="'+p.lng+'" size="10"></td><td><input id="pr'+p.id+'" type="number" value="'+p.raio_m+'" style="width:80px"></td><td><input id="pt'+p.id+'" type="checkbox"'+(p.ativo?' checked':'')+'></td><td><button class="btn sm" onclick="savePlace('+p.id+',this)">'+t('Guardar','Save')+'</button> <a class="small" target="_blank" rel="noopener" href="https://maps.google.com/?q='+p.lat+','+p.lng+'">'+t('mapa','map')+'</a></td></tr>').join('')+
    '</table></div><p class="small muted">'+t('Para outra oficina: abra o local no Google Maps, copie as coordenadas e adicione.','For another workshop: open the place on Google Maps, copy the coordinates and add it.')+' <button class="btn sm" onclick="addPlace(this)">+ '+t('Adicionar oficina','Add workshop')+'</button></p></div>'+
    '<div class="card"><h3>⚙️ '+t('Regras dos alertas','Alert rules')+'</h3><div class="form">'+
-   [['queda_min_l',t('Queda mínima para alerta (L, em 1 hora, parada)','Minimum drop to alert (L, within 1 hour, parked)')],['abast_min_l',t('Abastecimento mínimo a registar (L)','Minimum refuel to record (L)')],['visita_min',t('Visita conta após parada (min), mesmo com motor ligado','Visit counts after stopped (min), even with engine on')],['idle_min',t('Ralenti — alerta após (min)','Idling — alert after (min)')],['saida_min',t('Visita fecha após sair por (min)','Visit closes after being out for (min)')],['consumo_ref_l100',t('Consumo normal de referência (L/100 km)','Normal consumption reference (L/100 km)')]].map(f=>'<label>'+f[1]+'<input type="number" id="cf_'+f[0]+'" value="'+esc(c[f[0]])+'"></label>').join('')+
-   '<label>'+t('Alerta de ralenti','Idling alert')+'<select id="cf_idle_alert_where"><option value="oficina"'+(c.idle_alert_where==='oficina'?' selected':'')+'>'+t('Só na oficina','Only at the workshop')+'</option><option value="sempre"'+(c.idle_alert_where==='sempre'?' selected':'')+'>'+t('Em qualquer lugar','Anywhere')+'</option></select></label>'+
+   [['queda_min_l',t('Queda mínima para alerta (L, em 1 hora, parada)','Minimum drop to alert (L, within 1 hour, parked)')],['abast_min_l',t('Abastecimento mínimo a registar (L)','Minimum refuel to record (L)')],['visita_min',t('Visita conta após parada (min), mesmo com motor ligado','Visit counts after stopped (min), even with engine on')],['idle_min',t('Ralenti na oficina — alerta após (min)','Idling at the workshop — alert after (min)')],['saida_min',t('Visita fecha após sair por (min)','Visit closes after being out for (min)')],['consumo_ref_l100',t('Consumo normal de referência (L/100 km)','Normal consumption reference (L/100 km)')]].map(f=>'<label>'+f[1]+'<input type="number" id="cf_'+f[0]+'" value="'+esc(c[f[0]])+'"></label>').join('')+
    '<div class="full"><button class="btn pri" onclick="saveCfg(this)">'+t('Guardar','Save')+'</button></div></div></div>'+
+   '<div class="card"><h3>🚦 '+t('Condução e saúde','Driving and health')+'</h3><div class="form">'+
+   CFG2.map(f=>'<label>'+t(f[1],f[2])+'<input '+(f[3]?'':'type="number" step="any" ')+'id="cf_'+f[0]+'" value="'+esc(c[f[0]])+'"></label>').join('')+
+   '<div class="full"><button class="btn pri" onclick="saveCfg2(this)">'+t('Guardar','Save')+'</button></div></div></div>'+
+   '<div class="card"><h3>🚧 '+t('Zonas de velocidade','Speed zones')+'</h3><p class="small muted">'+t('Dentro de uma zona vale o limite da zona; fora de todas as zonas vale o limite de estrada acima. A Cartrack não tem os limites reais das estradas de Moçambique (mostra sempre 60).','Inside a zone the zone limit applies; outside every zone the road limit above applies. Cartrack has no real road limits for Mozambique (it always shows 60).')+'</p><div class="scroll"><table><tr><th>'+t('Nome','Name')+'</th><th>Lat</th><th>Lng</th><th>'+t('Raio (m)','Radius (m)')+'</th><th>'+t('Ligeiro','Light')+'</th><th>'+t('Pesado','Heavy')+'</th><th>'+t('Ativa','Active')+'</th><th></th></tr>'+
+   D.zones.map(z=>'<tr><td><input id="zn'+z.id+'" value="'+esc(z.nome)+'" style="width:100%"></td><td><input id="za'+z.id+'" value="'+z.lat+'" size="9"></td><td><input id="zo'+z.id+'" value="'+z.lng+'" size="9"></td><td><input id="zr'+z.id+'" type="number" value="'+z.raio_m+'" style="width:80px"></td><td><input id="zl'+z.id+'" type="number" value="'+z.lim_ligeiro+'" style="width:60px"></td><td><input id="zp'+z.id+'" type="number" value="'+z.lim_pesado+'" style="width:60px"></td><td><input id="zt'+z.id+'" type="checkbox"'+(z.ativo?' checked':'')+'></td><td><button class="btn sm" onclick="saveZone('+z.id+',this)">'+t('Guardar','Save')+'</button> <a class="small" target="_blank" rel="noopener" href="https://maps.google.com/?q='+z.lat+','+z.lng+'">'+t('mapa','map')+'</a></td></tr>').join('')+
+   '</table></div><p class="small"><button class="btn sm" onclick="addZone(this)">+ '+t('Adicionar zona','Add zone')+'</button></p></div>'+
    '<div class="card"><h3>🔌 '+t('Ligação Cartrack','Cartrack connection')+'</h3><p>'+t('Usa as contas API já guardadas no sistema RH (Definições → Cartrack). Leitura a cada minuto; abastecimentos a cada 10 minutos.','Uses the API accounts already saved in the HR system (Settings → Cartrack). Reads every minute; refuels every 10 minutes.')+'</p>'+
    '<div class="facts"><div><small>'+t('Última leitura','Last read')+'</small><b>'+dt(c.sync_at)+'</b></div><div><small>'+t('Duração','Duration')+'</small><b>'+(i.last_ms?N(i.last_ms/1000,1)+' s':'—')+'</b></div><div><small>'+t('Erros','Errors')+'</small><b>'+esc(i.last_err||t('nenhum','none'))+'</b></div></div></div>';
 }
@@ -302,7 +380,21 @@ async function savePlace(id,b){b.disabled=true;const o={nome:$('#pn'+id).value.t
   const {error}=await sb.from('frota_places').update(o).eq('id',id);b.disabled=false;if(error)return toast(error.message);toast(t('Guardado','Saved'));await refresh()}
 async function addPlace(b){const ll=prompt(t('Coordenadas (ex.: -25.9542, 32.5827)','Coordinates (e.g. -25.9542, 32.5827)'));if(!ll)return;const m=ll.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);if(!m)return toast(t('Coordenadas inválidas','Invalid coordinates'));
   const nome=prompt(t('Nome da oficina','Workshop name'));if(!nome)return;const {error}=await sb.from('frota_places').insert({nome:nome.trim(),lat:+m[1],lng:+m[2],raio_m:150});if(error)return toast(error.message);await refresh()}
-async function saveCfg(b){b.disabled=true;const o={};['queda_min_l','abast_min_l','visita_min','idle_min','saida_min','consumo_ref_l100'].forEach(k=>o[k]=+$('#cf_'+k).value);o.idle_alert_where=$('#cf_idle_alert_where').value;
+const CFG2=[['tol_kmh','Tolerância de velocidade (km/h acima do limite)','Speed tolerance (km/h over the limit)'],['lim_estrada_ligeiro','Limite fora das cidades — ligeiro (km/h)','Limit outside cities — light (km/h)'],['lim_estrada_pesado','Limite fora das cidades — pesado (km/h)','Limit outside cities — heavy (km/h)'],
+  ['excesso_grave_kmh','Excesso grave = acima do limite por (km/h) → alerta imediato','Severe speeding = over the limit by (km/h) → instant alert'],['idle_min_geral','Ralenti — alerta imediato após (min)','Idling — instant alert after (min)'],
+  ['sem_uso_dias','Sem uso — aviso após (dias úteis)','Not used — warning after (working days)'],['sem_uso_dias_alta','Sem uso — urgente após (dias úteis)','Not used — urgent after (working days)'],['sem_sinal_h','Tracker sem sinal após (horas)','Tracker silent after (hours)'],
+  ['bat_baixa','Bateria fraca abaixo de (V, 12 V)','Battery weak below (V, 12 V)'],['bat_critica','Bateria crítica abaixo de (V, 12 V)','Battery critical below (V, 12 V)'],['carga_min','Sem carga abaixo de (V, motor ligado)','Not charging below (V, engine on)'],['combustivel_min_pct','Combustível baixo abaixo de (%)','Low fuel below (%)'],
+  ['hora_ini','Horário de trabalho — início (hora)','Working hours — start (hour)'],['hora_fim','Horário de trabalho — fim (hora)','Working hours — end (hour)'],['resumo_hora','Resumo diário no Telegram às (hora)','Daily Telegram summary at (hour)'],
+  ['dias_uteis','Dias úteis (1 = seg … 7 = dom)','Working days (1 = Mon … 7 = Sun)',1],['feriados','Feriados (MM-DD, separados por vírgula)','Holidays (MM-DD, comma separated)',1]];
+async function saveCfg2(b){b.disabled=true;const o={};for(const f of CFG2){const v=$('#cf_'+f[0]).value.trim();o[f[0]]=f[3]?v:+v;if(!f[3]&&(v===''||isNaN(o[f[0]])||o[f[0]]<0)){b.disabled=false;return toast(t('Verifique: ','Check: ')+t(f[1],f[2]))}}
+  if(!/^[1-7](,[1-7])*$/.test(o.dias_uteis)){b.disabled=false;return toast(t('Dias úteis inválidos','Invalid working days'))}
+  const {error}=await sb.from('frota_settings').update(o).eq('id',1);b.disabled=false;if(error)return toast(error.message);Object.assign(D.cfg,o);toast(t('Guardado','Saved'))}
+async function saveZone(id,b){b.disabled=true;const o={nome:$('#zn'+id).value.trim(),lat:+$('#za'+id).value,lng:+$('#zo'+id).value,raio_m:+$('#zr'+id).value,lim_ligeiro:+$('#zl'+id).value,lim_pesado:+$('#zp'+id).value,ativo:$('#zt'+id).checked};
+  if(!o.nome||isNaN(o.lat)||isNaN(o.lng)||!o.raio_m||!o.lim_ligeiro||!o.lim_pesado){b.disabled=false;return toast(t('Verifique os valores','Check the values'))}
+  const {error}=await sb.from('frota_zones').update(o).eq('id',id);b.disabled=false;if(error)return toast(error.message);toast(t('Guardado','Saved'));await refresh()}
+async function addZone(b){const ll=prompt(t('Centro da zona — coordenadas (ex.: -25.9692, 32.5732)','Zone centre — coordinates (e.g. -25.9692, 32.5732)'));if(!ll)return;const m=ll.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);if(!m)return toast(t('Coordenadas inválidas','Invalid coordinates'));
+  const nome=prompt(t('Nome da zona','Zone name'));if(!nome)return;const {error}=await sb.from('frota_zones').insert({nome:nome.trim(),lat:+m[1],lng:+m[2],raio_m:3000,lim_ligeiro:60,lim_pesado:60});if(error)return toast(error.message);await refresh()}
+async function saveCfg(b){b.disabled=true;const o={};['queda_min_l','abast_min_l','visita_min','idle_min','saida_min','consumo_ref_l100'].forEach(k=>o[k]=+$('#cf_'+k).value);
   if(Object.values(o).some(v=>typeof v==='number'&&(isNaN(v)||v<=0))){b.disabled=false;return toast(t('Verifique os valores','Check the values'))}
   const {error}=await sb.from('frota_settings').update(o).eq('id',1);b.disabled=false;if(error)return toast(error.message);Object.assign(D.cfg,o);toast(t('Guardado','Saved'))}
 

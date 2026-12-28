@@ -272,8 +272,15 @@ async function backfillEvents(accs: Acc[], cfg: any, from: string, to: string, r
       await saveRows(v.reg, v.responsavel, r.rows); await saveDays(v.reg, r.days, true);
     }
     // keep the newest knowledge (last use, battery) in the live state
-    const keep: any = {}; for (const k of ['last_on', 'v24', 'v_park', 'v_run']) if (st[k] != null) keep[k] = st[k];
-    await sql`update public.frota_state set det = jsonb_set(coalesce(det, '{}'::jsonb), '{b}', ${sql.json(keep)} || coalesce(det->'b', '{}'::jsonb)) where reg = ${v.reg}`;
+    // only move knowledge FORWARD: history never overwrites newer live values
+    const cur = ((await sql`select coalesce(det->'b', '{}'::jsonb) b from public.frota_state where reg = ${v.reg}`)[0]?.b) || {};
+    const T = (x: any) => (x ? Date.parse(Array.isArray(x) ? x[0] : x) || 0 : 0);
+    const keep: any = {};
+    if (st.v24) keep.v24 = true;
+    if (st.last_on && T(st.last_on) > T(cur.last_on)) keep.last_on = st.last_on;
+    if (st.v_park && T(st.v_park) > T(cur.v_park)) keep.v_park = st.v_park;
+    if (st.v_run && st.v_run.length && T(st.v_run[st.v_run.length - 1]) > T(cur.v_run && cur.v_run.length ? cur.v_run[cur.v_run.length - 1] : null)) keep.v_run = st.v_run;
+    if (Object.keys(keep).length) await sql`update public.frota_state set det = jsonb_set(coalesce(det, '{}'::jsonb), '{b}', coalesce(det->'b', '{}'::jsonb) || ${sql.json(keep)}) where reg = ${v.reg}`;
     out.done.push(v.reg + ':' + rows);
   }
   return out;
@@ -288,13 +295,14 @@ async function syncHealth(cfg: any) {
   const open = await sql`select * from public.frota_health where aberto`;
   let opened = 0, closed = 0;
   for (const v of list) {
-    const b = { ...(v.b || {}) }; if (!b.last_on && v.rd_on) b.last_on = new Date(v.rd_on).toISOString();
+    const b = { ...(v.b || {}) };
+    if (v.rd_on && (!b.last_on || Date.parse(b.last_on) < +new Date(v.rd_on))) b.last_on = new Date(v.rd_on).toISOString();   // live readings always count
     const mine = open.filter((h: any) => h.reg === v.reg);
     const s = { ts: v.ts ? new Date(v.ts).toISOString() : null, local: v.local, ignition: v.ignition, fuel_l: v.fuel_l };
     const now = checkHealth(v, s, b, cfg, nowIso, new Set(mine.map((h: any) => h.tipo)));
     const name = v.placa_ + (v.responsavel ? ' (' + v.responsavel + ')' : '');
     for (const c of now) {
-      const txt = c.texto.replace(/(\d{4}-\d\d-\d\dT[\d:.]+Z)/g, (m: string) => dmy(m));
+      const txt = c.texto.replace(/(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))/g, (m: string) => dmy(new Date(m).toISOString()));
       const h = mine.find((x: any) => x.tipo === c.tipo);
       if (!h) {
         const row = (await sql`insert into public.frota_health (reg, tipo, nivel, titulo, texto, valor) values (${v.reg}, ${c.tipo}, ${c.nivel}, ${c.titulo}, ${txt}, ${c.valor}) returning id`)[0];
